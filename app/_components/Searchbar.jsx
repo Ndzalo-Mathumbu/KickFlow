@@ -1,7 +1,8 @@
 "use client";
 import { Autocomplete } from "@base-ui/react";
-import { Bookmark, BookMarked, SaveIcon, SearchIcon } from "lucide-react";
+import { SearchIcon } from "lucide-react";
 import Image from "next/image";
+import BookmarkSneaker from "./Bookmark";
 import { useEffect, useState } from "react";
 
 const Search = function ({
@@ -15,6 +16,14 @@ const Search = function ({
 }) {
   const [findSenaker, setFindSneaker] = useState("");
   const [sneakerAutocomplete, setSneakerAutocomplete] = useState([]);
+  /* const [Bookmark, SetBookmark] = useState(false);
+
+  const handleBookmark = function () {
+    if (Bookmark) {
+      return <Bookmark fill="white" />;
+    }
+  }; */
+
   console.log(findSenaker);
 
   useEffect(() => {
@@ -119,7 +128,10 @@ const Search = function ({
                             ? sneaker[sidebarAccordionName]
                             : sneaker.name}
                           {!sneaker[sidebarAccordionName] && (
-                            <Bookmark className="ml-auto w-5 h-5" />
+                            <BookmarkSneaker
+                              className="w-5 h-5"
+                              onClick={(e) => e.stopPropagation()}
+                            />
                           )}
                         </div>
                       </Autocomplete.Item>
