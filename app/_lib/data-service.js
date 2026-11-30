@@ -1,6 +1,24 @@
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 
+// Temporary deployment diagnostic: log only non-secret DATABASE_URL details.
+const databaseUrl = process.env.DATABASE_URL;
+try {
+  const parsedDatabaseUrl = databaseUrl ? new URL(databaseUrl) : null;
+  console.info("DATABASE_URL diagnostic", {
+    exists: Boolean(databaseUrl),
+    hostname: parsedDatabaseUrl?.hostname ?? null,
+    port: parsedDatabaseUrl?.port ?? null,
+  });
+} catch {
+  console.info("DATABASE_URL diagnostic", {
+    exists: Boolean(databaseUrl),
+    hostname: null,
+    port: null,
+    parseFailed: true,
+  });
+}
+
 const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
 export const prisma = new PrismaClient({ adapter });
 
