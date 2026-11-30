@@ -4,8 +4,8 @@ import { useMemo } from "react";
 import { cva } from "class-variance-authority";
 
 import { cn } from "@/app/_lib/utils";
-import { Label } from "@/app/_components/ui/label";
-// import { Separator } from "@/app/_components/ui/separator"
+import { Label } from "@/app/_components/UI/label";
+// import { Separator } from "@/app/_components/UI/separator"
 
 function FieldSet({ className, ...props }) {
   return (

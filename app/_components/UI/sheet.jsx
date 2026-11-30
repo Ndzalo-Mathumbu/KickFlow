@@ -4,7 +4,7 @@ import * as React from "react"
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog"
 
 import { cn } from "@/app/_lib/utils"
-import { Button } from "@/app/_components/ui/button"
+import { Button } from "@/app/_components/UI/button"
 import { XIcon } from "lucide-react"
 
 function Sheet({
