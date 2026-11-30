@@ -1,4 +1,5 @@
 "use client";
+import { Suspense } from "react";
 import { usePathname } from "next/navigation";
 import Header from "./Header";
 import Main from "./Main";
@@ -18,18 +19,21 @@ const AppLayout = function ({ children }) {
 
   return (
     <div className="grid h-dvh ">
-      <ResizablePanelGroup orientation="horizontal">
-        <ResizablePanel defaultSize="23%" minSize={50} maxSize={320}>
-          <Sidebar className="row-span-2" />
-        </ResizablePanel>
-        <ResizableHandle withHandle />
-        <ResizablePanel defaultSize="77%">
-          <Header className="col-start-2 row-start-1 " />
-          <Main className="col-start-2 row-start-2 bg-(--color-background) p-5 ">
-            {children}
-          </Main>
-        </ResizablePanel>
-      </ResizablePanelGroup>
+      {/* Sidebar uses useSearchParams(), which needs Suspense during prerendering. */}
+      <Suspense fallback={null}>
+        <ResizablePanelGroup orientation="horizontal">
+          <ResizablePanel defaultSize="23%" minSize={50} maxSize={320}>
+            <Sidebar className="row-span-2" />
+          </ResizablePanel>
+          <ResizableHandle withHandle />
+          <ResizablePanel defaultSize="77%">
+            <Header className="col-start-2 row-start-1 " />
+            <Main className="col-start-2 row-start-2 bg-(--color-background) p-5 ">
+              {children}
+            </Main>
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      </Suspense>
     </div>
   );
 };
