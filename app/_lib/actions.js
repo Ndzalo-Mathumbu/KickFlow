@@ -784,3 +784,26 @@ export const selectAddress = async function (formData) {
     },
   });
 };
+
+//Bookmark Sneakers
+
+export const BookmarkSneaker = async function (sneakerID) {
+  const sneaker = await prisma.product.findUnique({
+    where: { id: Number(sneakerID) },
+    select: { wishlist: true },
+  });
+
+  if (!sneaker) {
+    throw new Error("Sneaker not found.");
+  }
+
+  const updatedProduct = await prisma.product.update({
+    where: { id: Number(sneakerID) },
+    data: {
+      wishlist: !sneaker.wishlist,
+    },
+    select: { wishlist: true },
+  });
+
+  return updatedProduct.wishlist;
+};

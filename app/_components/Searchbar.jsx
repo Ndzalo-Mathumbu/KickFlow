@@ -116,7 +116,6 @@ const Search = function ({
                         value={sneaker}
                         className="border-b-2 border-(--color-border-strong) py-2 px-5 hover:scale-105 hover:bg-(--color-border-strong) transition-all duration-200 ease-in-out cursor-pointer"
                       >
-                        {/* The text displayed for this suggestion. */}
                         <div className="flex gap-4 items-center w-full">
                           <Image
                             alt={`${sneaker.name} IMG`}
@@ -130,6 +129,8 @@ const Search = function ({
                           {!sneaker[sidebarAccordionName] && (
                             <BookmarkSneaker
                               className="w-5 h-5"
+                              sneakerWishlist={sneaker.wishlist}
+                              sneakerID={sneaker.id}
                               onClick={(e) => e.stopPropagation()}
                             />
                           )}
