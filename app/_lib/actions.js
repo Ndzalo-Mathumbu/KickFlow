@@ -787,7 +787,7 @@ export const selectAddress = async function (formData) {
 
 //Bookmark Sneakers
 
-export const BookmarkSneaker = async function (sneakerID) {
+export const BookmarkSneaker = async function (sneakerID, sneakerWishlist) {
   const sneaker = await prisma.product.findUnique({
     where: { id: Number(sneakerID) },
     select: { wishlist: true },

@@ -1,19 +1,22 @@
 import { Bookmark as BookmarkIcn } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BookmarkSneaker as BookmarkProduct } from "../_lib/actions";
+import { getWishlistedSneaker } from "../_lib/actions";
 
 const BookmarkSneaker = function ({
   className,
   onClick,
   sneakerID,
   sneakerWishlist,
+  fillBookmarkicon,
 }) {
-  const [Bookmark, SetBookmark] = useState(false);
+  const [Bookmark, SetBookmark] = useState(sneakerWishlist);
 
   const handleBookmark = async function () {
     const isBookmarked = await BookmarkProduct(sneakerID);
+
     SetBookmark(isBookmarked);
-    console.log(sneakerID, sneakerWishlist);
+    console.log(sneakerID, sneakerWishlist, fillBookmarkicon);
   };
 
   return (
@@ -22,8 +25,8 @@ const BookmarkSneaker = function ({
         <BookmarkIcn
           className={className}
           fill={
-            sneakerWishlist || Bookmark
-              ? (className = `var(--color-brand-active)`)
+            Bookmark
+              ? (className = fillBookmarkicon ?? `var(--color-brand-active)`)
               : "none"
           }
           stroke={(className = `var(--color-brand) `)}

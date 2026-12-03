@@ -126,14 +126,23 @@ const Search = function ({
                           {useSidebarSearchbars
                             ? sneaker[sidebarAccordionName]
                             : sneaker.name}
-                          {!sneaker[sidebarAccordionName] && (
-                            <BookmarkSneaker
-                              className="w-5 h-5"
-                              sneakerWishlist={sneaker.wishlist}
-                              sneakerID={sneaker.id}
-                              onClick={(e) => e.stopPropagation()}
-                            />
-                          )}
+                          {!sneaker[sidebarAccordionName] &&
+                            (sneaker.wishlist ? (
+                              <BookmarkSneaker
+                                className="w-5 h-5"
+                                fillBookmarkicon={`var(--color-brand-active)`}
+                                sneakerWishlist={sneaker.wishlist}
+                                sneakerID={sneaker.id}
+                                onClick={(e) => e.stopPropagation()}
+                              />
+                            ) : (
+                              <BookmarkSneaker
+                                className="w-5 h-5"
+                                sneakerWishlist={sneaker.wishlist}
+                                sneakerID={sneaker.id}
+                                onClick={(e) => e.stopPropagation()}
+                              />
+                            ))}
                         </div>
                       </Autocomplete.Item>
                     )}
