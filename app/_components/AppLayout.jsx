@@ -26,9 +26,9 @@ const AppLayout = function ({ children }) {
             <Sidebar className="row-span-2" />
           </ResizablePanel>
           <ResizableHandle withHandle />
-          <ResizablePanel defaultSize="77%">
-            <Header className="col-start-2 row-start-1 " />
-            <Main className="col-start-2 row-start-2 bg-(--color-background) p-5 ">
+          <ResizablePanel defaultSize="77%" className="flex flex-col min-h-0">
+            <Header className="shrink-0" />
+            <Main className="flex-1 overflow-y-auto custom-scrollbar bg-(--color-background) p-5">
               {children}
             </Main>
           </ResizablePanel>

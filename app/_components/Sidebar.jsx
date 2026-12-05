@@ -46,6 +46,7 @@ const Sidebar = function ({ className = "" }) {
   );
 
   const setSneakers = useShopStore((state) => state.setSneakers);
+  const setStoreLoading = useShopStore((state) => state.setIsLoading);
 
   const sidebarRef = useRef(null);
   const router = useRouter();
@@ -84,10 +85,11 @@ const Sidebar = function ({ className = "" }) {
       setSneakers(data);
       setIsLoading(false);
     };
+    setStoreLoading(true);
     urlQueryString ? getFilteredProductsData() : setFilteredSneaker([]);
     getProductsData();
     return () => observer.disconnect();
-  }, [urlQueryString, setSneakers]);
+  }, [urlQueryString, setSneakers, setStoreLoading]);
 
   console.log(sneaker, `Not filtered Sneaker`);
   console.log(filteredSneaker, `filtered sneaker`);
