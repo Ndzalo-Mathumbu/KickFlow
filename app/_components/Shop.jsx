@@ -161,7 +161,7 @@ const Shop = function () {
 
   return (
     <section className="mt-4 sm:mt-6 pb-10">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 bg-(--color-background)/90 backdrop-blur-md md:-top-3">
         <div className="bg-(--color-surface-secondaryTwo)/45 border-[1.8px] border-(--color-border) px-4 py-2 rounded-md flex items-center justify-center text-sm text-(--color-text-secondary)">
           <p className="flex items-center gap-1.5">
             Filters Applied:{" "}

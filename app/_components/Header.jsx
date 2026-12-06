@@ -8,11 +8,7 @@ const Header = function ({ className = "" }) {
   const pathName = usePathname();
   return (
     <header
-      className={`flex h-20 items-center justify-between md:px-5 ${
-        pathName === "/"
-          ? "bg-transparent border-transparent"
-          : "bg-(--color-surface-secondary) border-b border-(--color-border) md:bg-transparent md:border-transparent"
-      } ${className} `}
+      className={`flex h-20 items-center justify-between md:px-5 ${className}`}
     >
       {pathName !== "/" || <Logo />}
       {/* <Logo /> */}

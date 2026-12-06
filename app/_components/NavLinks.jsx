@@ -292,9 +292,10 @@ const NavLinks = function () {
       <div className="fixed left-1/2 top-4 z-[70] hidden -translate-x-1/2 md:block">
         <div ref={rootRef} className="relative isolate">
           {/* The floating pill stays out of page flow; only its labels grow during selection. */}
+          {/* Keep the navbar and sidebar on the same global glass surface token. */}
           <nav
             aria-label="Main navigation"
-            className="relative z-20 flex w-max max-w-[calc(100vw-2rem)] items-center gap-1 rounded-full border border-white/12 bg-neutral-950/85 p-2 text-sm text-white shadow-[0_18px_55px_-20px_rgba(0,0,0,0.8)] backdrop-blur-xl"
+            className="relative z-20 flex w-max max-w-[calc(100vw-2rem)] items-center gap-1 rounded-full border border-(--color-border)/70 bg-(--color-surface-secondary)/72 p-2 text-sm text-white shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-md"
           >
             {desktopItems.map(({ key, label, href, Icon }) => {
               const active = activeRouteKey === key;
