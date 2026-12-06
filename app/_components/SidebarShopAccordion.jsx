@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Search as SearchIcon } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "./UI/accordion";
 import { Slider } from "./UI/slider";
 
@@ -76,6 +76,9 @@ export default function SidebarShopAccordion({
     "Categories",
   ]);
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const searchTerm = searchParams.get("search") ?? "";
+  const hasMountedRef = useRef(false);
   const [selectedMinPrice, selectedMaxPrice] = priceRange;
   const singleOpenValues = ["Colour", "Size", "Price", "Availability", "Sale"];
 
@@ -100,7 +103,14 @@ export default function SidebarShopAccordion({
   };
 
   useEffect(() => {
+    // Keep deep links and direct-route navigation intact on the initial render.
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
+
     const params = new URLSearchParams();
+    if (searchTerm) params.set("search", searchTerm);
     if (selectedMinPrice > 0) {
       params.set("min_price", String(selectedMinPrice));
       params.set("max_price", String(selectedMaxPrice));
@@ -113,7 +123,7 @@ export default function SidebarShopAccordion({
     selectedAvailability.forEach((value) => params.append("stock", value));
     const query = params.toString();
     router.push(query ? `/shop?${query}` : "/shop");
-  }, [router, selectedMinPrice, selectedMaxPrice, selectedSale, selectedBrand, selectedCategory, selectedColour, selectedSize, selectedAvailability]);
+  }, [router, searchTerm, selectedMinPrice, selectedMaxPrice, selectedSale, selectedBrand, selectedCategory, selectedColour, selectedSize, selectedAvailability]);
 
   const toggle = (values, setter, value) => setter(values.includes(value) ? values.filter((item) => item !== value) : [...values, value]);
 

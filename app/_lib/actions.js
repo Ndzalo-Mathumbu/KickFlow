@@ -42,6 +42,36 @@ const getCurrentUser = async function () {
   return { session, user, userID };
 };
 
+// Give the navbar real account and cart data without adding a second API endpoint.
+export const getNavigationData = async function () {
+  const session = await getServerSession(authOptions);
+  const userID = Number(session?.user?.id);
+  if (!Number.isInteger(userID)) return { user: null, cartCount: 0 };
+
+  const user = await prisma.user.findUnique({
+    where: { id: userID },
+    select: { name: true, email: true, avatar: true },
+  });
+  if (!user) return { user: null, cartCount: 0 };
+
+  // Prefer the profile's saved avatar, then use the provider image carried by the session.
+  const navigationUser = {
+    ...user,
+    email: user.email || session?.user?.email || null,
+    avatar: user.avatar || session?.user?.image || null,
+  };
+
+  const cart = await getCart(userID);
+  if (!cart) return { user: navigationUser, cartCount: 0 };
+
+  const cartQuantity = await prisma.cartItems.aggregate({
+    where: { cartID: cart.id },
+    _sum: { quantity: true },
+  });
+
+  return { user: navigationUser, cartCount: cartQuantity._sum.quantity ?? 0 };
+};
+
 // UpdateUser
 export const updateUser = async function () {
   const { session, userID } = await getCurrentUser();

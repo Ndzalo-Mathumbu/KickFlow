@@ -116,94 +116,37 @@ export const getProducts = async function (
 ) {
   const where = {};
 
-  if (brand.length > 0) {
-    where.brand = {
-      in: brand,
+  // Build one Prisma where clause so search and sidebar filters combine instead of short-circuiting.
+  if (brand.length > 0) where.brand = { in: brand };
+  if (category.length > 0) where.category = { in: category };
+  if (colour.length > 0) where.color = { in: colour };
+  if (size.length > 0) where.size = { hasSome: size.map(Number) };
+  if (stock.length > 0) where.stock = { in: stock };
+
+  const minimumPrice = Number(min_Price);
+  const maximumPrice = Number(max_Price);
+  if (Number.isFinite(minimumPrice) && minimumPrice > 0) {
+    where.price = {
+      gte: minimumPrice,
+      ...(Number.isFinite(maximumPrice) ? { lte: maximumPrice } : {}),
     };
-    return await prisma.product.findMany({ where });
   }
 
-  if (category.length > 0) {
-    where.category = {
-      in: category,
-    };
-    return await prisma.product.findMany({ where });
+  if (sale === "On sale") where.sale = true;
+  if (sale === "Not on sale") where.sale = false;
+
+  const searchTerm = searchedSneaker?.trim();
+  if (searchTerm) {
+    const numericPrice = Number(searchTerm);
+    where.OR = [
+      { name: { contains: searchTerm, mode: "insensitive" } },
+      { brand: { contains: searchTerm, mode: "insensitive" } },
+      { color: { contains: searchTerm, mode: "insensitive" } },
+      ...(Number.isFinite(numericPrice)
+        ? [{ price: { equals: numericPrice } }]
+        : []),
+    ];
   }
 
-  if (colour.length > 0) {
-    return await prisma.product.findMany({
-      where: {
-        color: {
-          in: colour,
-        },
-      },
-    });
-  }
-
-  if (size.length > 0) {
-    where.size = {
-      hasSome: size.map((a) => +a),
-    };
-    return await prisma.product.findMany({ where });
-  }
-
-  if (min_Price > 0) {
-    return await prisma.product.findMany({
-      where: {
-        price: {
-          gte: +min_Price,
-          lte: +max_Price,
-        },
-      },
-    });
-  }
-
-  if (stock.length > 0) {
-    where.stock = {
-      in: stock,
-    };
-    return await prisma.product.findMany({ where });
-  }
-
-  if (sale === `All`) {
-    return await prisma.product.findMany();
-  }
-
-  if (sale === `On sale`) {
-    return await prisma.product.findMany({
-      where: {
-        sale: true,
-      },
-    });
-  }
-
-  if (sale === `Not on sale`) {
-    return await prisma.product.findMany({
-      where: {
-        sale: false,
-      },
-    });
-  }
-
-  if (
-    brand.length === 0 &&
-    category.length === 0 &&
-    colour.length === 0 &&
-    size.length === 0 &&
-    stock.length === 0
-  ) {
-    const products = await prisma.product.findMany();
-    return products;
-  }
-  /*  if (searchedSneaker) {
-    const sneaker = await prisma.product.findMany({
-      where: {
-        brand: { contains: searchedSneaker, mode: "insensitive" },
-      },
-    });
-    if (!sneaker) {
-      return `Sneaker Not Found`;
-    }
-    return sneaker;
-  } */
+  return prisma.product.findMany({ where });
 };

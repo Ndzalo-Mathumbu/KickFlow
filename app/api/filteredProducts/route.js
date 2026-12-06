@@ -17,9 +17,7 @@ export const GET = async function (request) {
   const max_Price = urlParameters(`max_price`);
   const stock = urlParameters(`stock`);
   const sale = urlParameter(`sale`);
-
-  console.log(brand, `BRANDY`);
-  console.log(category, `category`);
+  const searchedSneaker = urlParameter(`search`);
 
   const products = await getProducts(
     brand,
@@ -30,6 +28,7 @@ export const GET = async function (request) {
     max_Price,
     stock,
     sale,
+    searchedSneaker,
   );
 
   return NextResponse.json(products);

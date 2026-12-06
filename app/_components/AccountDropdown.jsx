@@ -1,17 +1,18 @@
 "use client";
 
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import gsap from "gsap";
 import {
-  CreditCardIcon,
   Heart,
-  LogInIcon,
-  LogOutIcon,
-  MapPin,
+  LogIn,
   MapPinHouse,
   PackageCheckIcon,
   SettingsIcon,
+  UserRound,
   UserIcon,
 } from "lucide-react";
-
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,74 +20,178 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/app/_components/UI/dropdown-menu";
-import Link from "next/link";
-import Image from "next/image";
-import { noAvatarIconDark } from "../_lib/helper";
 
-export function AccountDropDownMenu({ userName = "john" }) {
+function getInitials(user) {
+  const source = user?.name?.trim() || user?.email?.trim() || "";
+  const parts = source.includes("@") ? source.split("@")[0].split(/[._\s-]+/) : source.split(/\s+/);
+  return parts.slice(0, 2).map((part) => part[0]?.toUpperCase()).join("");
+}
+
+export function AccountDropDownMenu({
+  user,
+  desktopMode = false,
+  expanded = false,
+  labelExpanded = expanded,
+  onExpandedChange,
+  labelKey,
+  onPointerEnter,
+  onPointerLeave,
+  onFocus,
+  onBlur,
+}) {
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState(null);
+  const popupRef = useRef(null);
+  const menuActionsRef = useRef(null);
+  const animationContextRef = useRef(null);
+  const animationRef = useRef(null);
+  const updateOpen = (nextOpen, eventDetails) => {
+    // Let GSAP finish closing before Base UI unmounts the popup.
+    if (!nextOpen) eventDetails?.preventUnmountOnClose();
+    onExpandedChange?.(nextOpen);
+  };
+
+  useEffect(() => {
+    const context = gsap.context(() => {});
+    animationContextRef.current = context;
+    return () => {
+      animationRef.current?.kill();
+      context.revert();
+      animationContextRef.current = null;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const popup = popupRef.current;
+    if (!popup || !animationContextRef.current) return;
+
+    animationContextRef.current.add(() => {
+      animationRef.current?.kill();
+      gsap.killTweensOf(popup);
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      if (expanded) {
+        gsap.set(popup, { pointerEvents: "auto" });
+        if (reduceMotion) {
+          gsap.set(popup, { autoAlpha: 1, y: 0, scale: 1 });
+          return;
+        }
+
+        animationRef.current = gsap.fromTo(
+          popup,
+          { autoAlpha: 0, y: -6, scale: 0.96, transformOrigin: "top right" },
+          { autoAlpha: 1, y: 0, scale: 1, duration: 0.24, ease: "power2.out", overwrite: "auto" },
+        );
+        return;
+      }
+
+      gsap.set(popup, { pointerEvents: "none" });
+      // The menu stays mounted but inert until this callback runs.
+      const finishClose = () => menuActionsRef.current?.unmount();
+      if (reduceMotion) {
+        gsap.set(popup, { autoAlpha: 0, y: -6, scale: 0.96 });
+        finishClose();
+        return;
+      }
+
+      animationRef.current = gsap.to(popup, {
+        autoAlpha: 0,
+        y: -6,
+        scale: 0.96,
+        duration: 0.2,
+        ease: "power2.in",
+        overwrite: "auto",
+        onComplete: finishClose,
+      });
+    });
+  }, [expanded]);
+
   return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          openOnHover
-          closeDelay={200}
-          className={`flex items-center gap-2 whitespace-nowrap  ${userName ? "text-left" : "text-center"} `}
+    <DropdownMenu
+      open={desktopMode ? expanded : undefined}
+      onOpenChange={desktopMode ? updateOpen : undefined}
+      actionsRef={desktopMode ? menuActionsRef : undefined}
+    >
+      <DropdownMenuTrigger
+        openOnHover={!desktopMode}
+        closeDelay={200}
+        aria-label={user?.email ? `Account for ${user.email}` : "Account"}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
+        onFocus={onFocus}
+        onBlur={onBlur}
+        className={`flex shrink-0 items-center gap-2 rounded-full transition-colors ${
+          desktopMode
+            ? `min-h-11 max-w-[230px] px-2.5 ${expanded ? "bg-violet-100 text-neutral-950" : "text-white hover:bg-white/10"}`
+            : "text-left text-sm text-(--color-text-primary)"
+        }`}
+      >
+        <span className="relative grid size-8 shrink-0 place-items-center overflow-hidden rounded-full border border-white/15 bg-violet-700 text-[11px] font-semibold text-white">
+          {user?.avatar && failedAvatarUrl !== user.avatar ? (
+            <Image
+              src={user.avatar}
+              alt=""
+              width={32}
+              height={32}
+              unoptimized
+              onError={() => setFailedAvatarUrl(user.avatar)}
+              className="size-full object-cover"
+            />
+          ) : user ? getInitials(user) || <UserRound aria-hidden="true" className="size-5" /> : <UserRound aria-hidden="true" className="size-5" />}
+        </span>
+        <span
+          data-nav-label={labelKey}
+          className={desktopMode ? "nav-roll-label" : "flex min-w-0 flex-col leading-tight"}
+          aria-hidden={desktopMode && !labelExpanded}
         >
-          <div className="flex flex-col leading-tight">
-            <span>Account</span>
-            {userName && (
-              <span className="text-xs text-(--color-text-muted)">
-                johndoe@gmail.com
-              </span>
-            )}
-          </div>
-          <Image
-            src={noAvatarIconDark}
-            alt="No Avatar Icon"
-            width={50}
-            height={50}
-            className="shrink-0"
-          />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-          className="rounded-sm border border-border bg-popover text-popover-foreground "
-        >
-          <DropdownMenuItem className="hover:rounded-sm hover:scale-105 transition-transform duration-200">
-            <UserIcon color="var(--color-brand)" />
-            Profile
-          </DropdownMenuItem>
+          <span className="font-medium">Account</span>
+          <span className={`text-xs ${desktopMode ? "text-neutral-600" : "text-(--color-text-muted)"}`}>
+            {user?.email || "Sign in to KickFlow"}
+          </span>
+        </span>
+      </DropdownMenuTrigger>
 
-          <DropdownMenuItem className="hover:rounded-none hover:scale-105 transition-transform duration-200">
-            <PackageCheckIcon color="var(--color-brand)" />
-            Orders
-          </DropdownMenuItem>
-
-          <DropdownMenuItem className="hover:rounded-none hover:scale-105 transition-transform duration-200">
-            <Heart color="var(--color-brand)" />
-            Wishlist
-          </DropdownMenuItem>
-
-          <DropdownMenuItem className="hover:rounded-none hover:scale-105 transition-transform duration-200">
-            <MapPinHouse color="var(--color-brand)" />
-            Addresses
-          </DropdownMenuItem>
-
-          <DropdownMenuItem className="hover:rounded-none hover:scale-105 transition-transform duration-200">
-            <SettingsIcon color="var(--color-brand)" />
-            Settings
-          </DropdownMenuItem>
-
-          <DropdownMenuSeparator />
-
-          <DropdownMenuItem>
-            <LogInIcon color="var(--color-brand)" />
-            <Link href="/sign-up" transitionTypes={["slide-in"]}>
-              Sign Up
-            </Link>
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </>
+      <DropdownMenuContent
+        ref={popupRef}
+        align="end"
+        sideOffset={desktopMode ? 8 : 4}
+        inert={desktopMode ? !expanded : undefined}
+        style={desktopMode ? { animation: "none" } : undefined}
+        className={`min-w-48 rounded-xl border border-white/10 bg-neutral-950 text-white shadow-2xl ${desktopMode ? "right-0" : ""}`}
+      >
+        <DropdownMenuItem className="rounded-lg py-2.5 hover:bg-white/10">
+          <UserIcon className="text-violet-300" />
+          Profile
+        </DropdownMenuItem>
+        <DropdownMenuItem className="rounded-lg py-2.5 hover:bg-white/10">
+          <PackageCheckIcon className="text-violet-300" />
+          Orders
+        </DropdownMenuItem>
+        <DropdownMenuItem className="rounded-lg py-2.5 hover:bg-white/10">
+          <Heart className="text-violet-300" />
+          Wishlist
+        </DropdownMenuItem>
+        <DropdownMenuItem className="rounded-lg py-2.5 hover:bg-white/10">
+          <MapPinHouse className="text-violet-300" />
+          Addresses
+        </DropdownMenuItem>
+        <DropdownMenuItem className="rounded-lg py-2.5 hover:bg-white/10">
+          <SettingsIcon className="text-violet-300" />
+          Settings
+        </DropdownMenuItem>
+        <DropdownMenuSeparator className="my-1 bg-white/10" />
+        <DropdownMenuItem className="rounded-lg py-2.5 hover:bg-white/10">
+          <LogIn className="size-4 text-violet-300" />
+          <Link href="/sign-up">Sign Up</Link>
+        </DropdownMenuItem>
+        {!user && (
+          <>
+            <DropdownMenuItem className="rounded-lg py-2.5 hover:bg-white/10">
+              <LogIn className="size-4 text-violet-300" />
+              <Link href="/sign-in">Sign in</Link>
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

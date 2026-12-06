@@ -91,6 +91,8 @@ export default function SneakerCard({
     try {
       if (onAddToCart) { await onAddToCart(item); }
       else { const fd = new FormData(); fd.set("productID", String(item.id)); await addToCart(fd); }
+      // Ask the floating navbar to reload the server-backed cart quantity.
+      window.dispatchEvent(new Event("kickflow:cart-updated"));
       setCartStatus("added");
       SuccessAlert(`${item.name} added to your cart.`);
       if (addedTimerRef.current) clearTimeout(addedTimerRef.current);
