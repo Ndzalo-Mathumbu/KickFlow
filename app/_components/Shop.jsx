@@ -153,7 +153,7 @@ const Shop = function () {
   };
 
   const sortButtonClass = (key) =>
-    `px-3 py-2 text-xs sm:text-sm whitespace-nowrap transition-colors duration-150 hover:bg-(--color-surface-hover) cursor-pointer ${
+    `shrink-0 px-3 py-2 text-xs sm:text-sm whitespace-nowrap transition-colors duration-150 hover:bg-(--color-surface-hover) cursor-pointer ${
       activeSort === key
         ? "bg-(--color-surface-card) text-(--color-text-primary) font-medium"
         : "text-(--color-text-secondary)"
@@ -161,7 +161,7 @@ const Shop = function () {
 
   return (
     <section className="mt-4 sm:mt-6 pb-10">
-      <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 bg-(--color-background)/90 backdrop-blur-md md:-top-3">
+      <div className="sticky top-4 z-30 isolate flex w-full min-w-0 flex-wrap items-center justify-between gap-3 bg-(--color-background) before:pointer-events-none before:absolute before:-inset-x-5 before:-top-5 before:-bottom-1 before:-z-10 before:bg-(--color-background) before:backdrop-blur-md md:top-6 md:before:-top-[45px]">
         <div className="bg-(--color-surface-secondaryTwo)/45 border-[1.8px] border-(--color-border) px-4 py-2 rounded-md flex items-center justify-center text-sm text-(--color-text-secondary)">
           <p className="flex items-center gap-1.5">
             Filters Applied:{" "}
@@ -171,14 +171,14 @@ const Shop = function () {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
           <div className="bg-(--color-surface-secondaryTwo)/45 border-[1.8px] border-(--color-border) px-3.5 py-2 rounded-md flex items-center justify-center text-sm text-(--color-text-secondary)">
             <p className="flex items-center gap-2 whitespace-nowrap">
               Sort By <ArrowDownUp className="size-4" />
             </p>
           </div>
 
-          <div className="bg-(--color-surface-secondaryTwo)/45 border-[1.8px] border-(--color-border) rounded-md flex flex-wrap items-center divide-x divide-(--color-border) overflow-hidden">
+          <div className="min-w-0 max-w-full bg-(--color-surface-secondaryTwo)/45 border-[1.8px] border-(--color-border) rounded-md flex flex-wrap items-center divide-x divide-(--color-border) overflow-hidden">
             <button
               type="button"
               onClick={handleFeatured}
@@ -244,7 +244,7 @@ const Shop = function () {
 
       {/* Product Grid */}
       {isLoading ? (
-        <div className="@container mt-8">
+        <div className="@container relative z-10 mt-8">
           <div className="grid grid-cols-1 gap-5 @lg:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4">
             {Array.from({ length: 8 }).map((_, idx) => (
               <div
@@ -276,7 +276,7 @@ const Shop = function () {
           </p>
         </div>
       ) : (
-        <div className="@container mt-8">
+        <div className="@container relative z-10 mt-8">
           <div className="grid grid-cols-1 gap-5 @lg:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4">
             {filteredSneakers.map((sneaker, index) => (
               <SneakerCard

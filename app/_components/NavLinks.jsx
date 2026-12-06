@@ -289,7 +289,7 @@ const NavLinks = function () {
 
   return (
     <>
-      <div className="fixed left-1/2 top-4 z-[70] hidden -translate-x-1/2 md:block">
+      <div className="fixed left-1/2 top-4 z-40 hidden -translate-x-1/2 md:block">
         <div ref={rootRef} className="relative isolate">
           {/* The floating pill stays out of page flow; only its labels grow during selection. */}
           {/* Keep the navbar and sidebar on the same global glass surface token. */}
