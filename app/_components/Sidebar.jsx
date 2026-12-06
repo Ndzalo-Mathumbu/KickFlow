@@ -1,27 +1,28 @@
 "use client";
 import Image from "next/image";
-import { KickflowDarkModeIcon, KickflowDarkModeLogo } from "../_lib/helper";
-import { ArrowDownWideNarrow } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { KickflowDarkModeIcon } from "../_lib/helper";
+import { ArrowDownWideNarrow, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { Skeleton } from "./UI/skeleton";
 import SidebarShopAccordion from "./SidebarShopAccordion";
 import SidebarShopAccordionSkeleton from "./SidebarShopAccordionSkeleton";
-import { selectPriceRange } from "../_lib/selectPriceRange";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useShopStore } from "../_lib/Stores/shop-store";
 
-const Sidebar = function ({ className = "" }) {
+const Sidebar = function ({ className = "", isCollapsed = false, isTransitioning = false, onToggleCollapse }) {
   const search = useSearchParams();
 
-  const [sidebarWidth, setSidebarWidth] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingKickFlowIcon, setIsLoadingKickFlowIcon] = useState(true);
   const [sneaker, setSneaker] = useState([]);
-  const [filteredSneaker, setFilteredSneaker] = useState([]);
 
-  const { minPrice, maxPrice } = selectPriceRange(sneaker);
-  const [priceRange, setPriceRange] = useState([minPrice, maxPrice]);
+  const minPrice = 0;
+  const maxPrice = 20000;
+  const [priceRange, setPriceRange] = useState(() => [
+    Number(search.get("min_price")) || 0,
+    Number(search.get("max_price")) || 20000,
+  ]);
 
   //Filtering
   const [selectedBrand, setSelectedBrand] = useState(() =>
@@ -48,7 +49,6 @@ const Sidebar = function ({ className = "" }) {
   const setSneakers = useShopStore((state) => state.setSneakers);
   const setStoreLoading = useShopStore((state) => state.setIsLoading);
 
-  const sidebarRef = useRef(null);
   const router = useRouter();
   const urlQueryString = search.toString();
 
@@ -56,15 +56,6 @@ const Sidebar = function ({ className = "" }) {
     if (KickflowDarkModeIcon) {
       setIsLoadingKickFlowIcon(false);
     }
-
-    const sidebar = sidebarRef.current;
-    if (!sidebar) return;
-    const observer = new ResizeObserver((e) => {
-      const width = e.at(0).contentRect.width;
-      setSidebarWidth((a) => (a = width));
-    });
-
-    observer.observe(sidebar);
 
     const getProductsData = async function () {
       const res = await fetch(`/api/products`);
@@ -81,18 +72,13 @@ const Sidebar = function ({ className = "" }) {
 
       const data = await res.json();
 
-      setFilteredSneaker(data);
       setSneakers(data);
       setIsLoading(false);
     };
     setStoreLoading(true);
-    urlQueryString ? getFilteredProductsData() : setFilteredSneaker([]);
+    if (urlQueryString) getFilteredProductsData();
     getProductsData();
-    return () => observer.disconnect();
   }, [urlQueryString, setSneakers, setStoreLoading]);
-
-  console.log(sneaker, `Not filtered Sneaker`);
-  console.log(filteredSneaker, `filtered sneaker`);
 
   const brands = [...new Set(sneaker.map((a) => a.brand))];
   const categories = [...new Set(sneaker.map((a) => a.category))];
@@ -105,6 +91,16 @@ const Sidebar = function ({ className = "" }) {
   const size = [...new Set(sneakerSizes.map((a) => a))];
   const availability = [...new Set(sneaker.map((a) => a.stock))];
 
+  const activeFilters = [
+    ...selectedBrand.map((value) => ({ label: value, remove: () => setSelectedBrand((items) => items.filter((item) => item !== value)) })),
+    ...selectedCategory.map((value) => ({ label: value, remove: () => setSelectedCategory((items) => items.filter((item) => item !== value)) })),
+    ...selectedColour.map((value) => ({ label: value, remove: () => setSelectedColour((items) => items.filter((item) => item !== value)) })),
+    ...selectedSize.map((value) => ({ label: `Size ${value}`, remove: () => setSelectedSize((items) => items.filter((item) => item !== value)) })),
+    ...selectedAvailability.map((value) => ({ label: value, remove: () => setSelectedAvailability((items) => items.filter((item) => item !== value)) })),
+    ...(selectedSale && selectedSale !== "All" ? [{ label: selectedSale, remove: () => setSelectedSale("") }] : []),
+    ...(priceRange[0] > minPrice || priceRange[1] < maxPrice ? [{ label: `R ${priceRange[0].toLocaleString("en-ZA")}–${priceRange[1].toLocaleString("en-ZA")}`, remove: () => setPriceRange([minPrice, maxPrice]) }] : []),
+  ];
+
   const handleClearFilters = function () {
     setSelectedSale("");
     setSelectedBrand([]);
@@ -112,15 +108,15 @@ const Sidebar = function ({ className = "" }) {
     setSelectedColour([]);
     setSelectedSize([]);
     setSelectedAvailability([]);
+    setPriceRange([minPrice, maxPrice]);
     router.push(`/shop`);
   };
 
   return (
     <aside
-      ref={sidebarRef}
       className={`h-full  bg-(--color-surface-secondary) custom-scrollbar overflow-hidden border-(--color-border) border-r ${className} flex flex-col items-center`}
     >
-      {isLoadingKickFlowIcon ? (
+      {!isCollapsed && (isLoadingKickFlowIcon ? (
         <Skeleton
           className={`scale-[1.5] mt-6 h-[10vh] w-50 place-content-center bg-(--color-skeleton) `}
         />
@@ -134,101 +130,57 @@ const Sidebar = function ({ className = "" }) {
           quality={100}
           className="scale-[1.5] mt-6"
         />
-      )}
+      ))}
 
-      <>
-        {isLoading ? (
-          <div
-            className={`my-12   w-[calc(100%-4rem)] rounded-md flex items-center justify-center h-8 bg-(--color-skeleton) ${filteredSneaker.length === 0 ? `hidden` : ``}`}
-          >
-            <Skeleton
-              className={`w-[90%] h-5 bg-(--color-skeleton-inner) `}
-            ></Skeleton>
-          </div>
-        ) : (
-          <div
-            className={`mt-12 flex items-center justify-center w-[calc(100%-4rem)] bg-(--color-surface-card)/90 px-3 rounded-md ${sidebarWidth <= 144 ? `invisible` : ``} 
-             ${filteredSneaker.length === 0 ? "hidden " : ""} `}
-          >
-            <p className="text-lg">{`Explore ${filteredSneaker.length} Sneakers`}</p>
-          </div>
+      {!isCollapsed && <div id="sidebar-content" className="custom-scrollbar flex min-h-0 w-full flex-1 flex-col overflow-y-auto overscroll-contain px-5 pb-5">
+        <div className="mx-auto w-full max-w-[360px]">
+        {isLoading ? <div className="my-5 h-28 animate-pulse rounded-xl bg-(--color-skeleton)" /> : (
+          <section className="mt-6 rounded-xl border border-white/[0.08] bg-black/20 px-5 py-6" aria-label="Inventory summary">
+            <p className="text-center text-[10px] font-medium tracking-[0.24em] text-white/45">INVENTORY</p>
+            <div className="mt-6 grid grid-cols-2 divide-x divide-white/10 text-center">
+              <div className="px-2"><p className="text-3xl font-semibold leading-none text-white">{sneaker.length}</p><p className="mt-2 text-[11px] leading-tight text-white/55">Sneakers Available</p></div>
+              <div className="px-2"><p className="text-3xl font-semibold leading-none text-white">—</p><p className="mt-2 text-[11px] leading-tight text-white/55">Products</p></div>
+            </div>
+          </section>
         )}
 
-        {isLoading ? (
-          <div
-            className={`my-12 w-[calc(100%-4rem)] rounded-md flex items-center justify-center h-8 bg-(--color-skeleton)  ${filteredSneaker.length > 0 ? `relative bottom-6 mt-2` : ``}`}
-          >
-            <Skeleton
-              className={`w-[90%] h-5 bg-(--color-skeleton-inner) `}
-            ></Skeleton>
-          </div>
-        ) : (
-          <div
-            className={`my-12 flex items-center justify-center w-[calc(100%-4rem)] bg-(--color-surface-card)/90 px-3 rounded-md ${sidebarWidth <= 144 ? `invisible` : ``}`}
-          >
-            <p className="text-lg">{`${sneaker.length} Sneakers Available`}</p>
-          </div>
-        )}
+        <div className="mt-8 flex items-center justify-between">
+          <p className="flex items-center gap-2 text-xs font-semibold tracking-[0.12em] text-white">FILTERS <ArrowDownWideNarrow className="size-4 text-white/55"/></p>
+          <button type="button" onClick={handleClearFilters} className="text-xs text-white/55 transition hover:text-white">Clear all</button>
+        </div>
+        {activeFilters.length > 0 && <div className="mt-5 flex flex-wrap gap-2.5">{activeFilters.map((filter, index) => <button type="button" key={`${filter.label}-${index}`} onClick={filter.remove} className="inline-flex max-w-full items-center gap-1 rounded-full border border-white/10 bg-white/[0.07] px-3 py-1.5 text-[11px] text-white/75 hover:border-violet-400/60"><span className="max-w-36 truncate">{filter.label}</span><X className="size-3 shrink-0"/></button>)}</div>}
 
-        <>
-          {isLoading ? (
-            <div
-              className={`w-full mb-6 h-[8vh] rounded-none bg-(--color-skeleton) flex items-center justify-between px-3`}
-            >
-              <Skeleton
-                className={`w-15 rounded-md h-6  bg-(--color-skeleton-inner) `}
-              />
-              <Skeleton
-                className={`w-15 rounded-md h-6 bg-(--color-skeleton-inner) `}
-              />
-            </div>
-          ) : (
-            <div
-              className={`flex  items-center justify-between w-full px-3  py-3 border-t   border-b-0  border-l-0  border-r-0 border-4 border-(--color-border-strong) ${sidebarWidth <= 144 ? `opacity-0 transition-opacity duration-200` : ``} `}
-            >
-              <p className="flex">
-                FILTERS <ArrowDownWideNarrow />
-              </p>
-              <p onClick={handleClearFilters} className="cursor-pointer">
-                Clear
-              </p>
-            </div>
-          )}
-        </>
-      </>
-
-      {isLoading ? (
-        <SidebarShopAccordionSkeleton />
-      ) : (
-        <div
-          className={`border border-t border-b mt-6 border-r-0 border-l-0 border-(--color-border) bg-(--color-surface-card) ${sidebarWidth <= 144 ? `opacity-0 transition-opacity duration-200` : ``} overflow-y-auto w-full`}
-        >
+        {isLoading ? <SidebarShopAccordionSkeleton /> : <div className="mt-7 w-full">
           <SidebarShopAccordion
-            brands={brands}
-            colour={colour}
-            categories={categories}
-            size={size}
-            isLoading={isLoading}
-            priceRange={priceRange}
-            onPriceRange={setPriceRange}
-            minPrice={minPrice}
-            maxPrice={maxPrice}
-            availability={availability}
-            setSelectedSale={setSelectedSale}
-            setSelectedBrand={setSelectedBrand}
-            setSelectedCategory={setSelectedCategory}
-            setSelectedColour={setSelectedColour}
-            setSelectedSize={setSelectedSize}
-            setSelectedAvailability={setSelectedAvailability}
-            selectedSale={selectedSale}
-            selectedBrand={selectedBrand}
-            selectedCategory={selectedCategory}
-            selectedColour={selectedColour}
-            selectedSize={selectedSize}
+            brands={brands} colour={colour} categories={categories} size={size}
+            priceRange={priceRange} onPriceRange={setPriceRange} minPrice={minPrice} maxPrice={maxPrice}
+            availability={availability} setSelectedSale={setSelectedSale} setSelectedBrand={setSelectedBrand}
+            setSelectedCategory={setSelectedCategory} setSelectedColour={setSelectedColour} setSelectedSize={setSelectedSize}
+            setSelectedAvailability={setSelectedAvailability} selectedSale={selectedSale} selectedBrand={selectedBrand}
+            selectedCategory={selectedCategory} selectedColour={selectedColour} selectedSize={selectedSize}
             selectedAvailability={selectedAvailability}
           />
+        </div>}
         </div>
-      )}
+      </div>}
+
+      <div className={`mt-auto flex w-full shrink-0 justify-end pb-4 ${isCollapsed ? "px-2" : "px-4"}`}>
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          disabled={isTransitioning}
+          aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-expanded={!isCollapsed}
+          aria-controls="sidebar-content"
+          title={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          className="grid size-9 place-items-center rounded-lg text-white/65 transition hover:bg-white/[0.08] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400"
+        >
+          <span className="relative grid size-4 place-items-center">
+            <PanelLeftClose className={`absolute size-4 transition-all duration-200 motion-reduce:transition-none ${isCollapsed ? "-rotate-90 opacity-0" : "rotate-0 opacity-100"}`} />
+            <PanelLeftOpen className={`absolute size-4 transition-all duration-200 motion-reduce:transition-none ${isCollapsed ? "rotate-0 opacity-100" : "rotate-90 opacity-0"}`} />
+          </span>
+        </button>
+      </div>
     </aside>
   );
 };
