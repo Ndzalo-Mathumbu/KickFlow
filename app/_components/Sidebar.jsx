@@ -15,7 +15,7 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import KickFlowLogoDark from "../../public/KICKFLOW DARK MODE LOGO.png";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import gsap from "gsap";
 
 import { Skeleton } from "./UI/skeleton";
@@ -35,7 +35,7 @@ const quickFilters = [
   { label: "Sale", Icon: Percent },
 ];
 
-const Sidebar = function ({ className = "", isCollapsed = false, isTransitioning = false, onToggleCollapse }) {
+const Sidebar = function ({ className = "", isCollapsed = false, isTransitioning = false, onToggleCollapse, mobileDrawer = false, onCloseMobileDrawer, mobileCloseButtonRef }) {
   const search = useSearchParams();
   const sidebarViewsRef = useRef(null);
   const expandedViewRef = useRef(null);
@@ -43,7 +43,7 @@ const Sidebar = function ({ className = "", isCollapsed = false, isTransitioning
   const animationContextRef = useRef(null);
   const animationRef = useRef(null);
   const previousCollapsedRef = useRef(isCollapsed);
-  const initiallyCollapsed = previousCollapsedRef.current;
+  const [initiallyCollapsed] = useState(isCollapsed);
 
   const [isLoading, setIsLoading] = useState(true);
   const [sneaker, setSneaker] = useState([]);
@@ -89,7 +89,7 @@ const Sidebar = function ({ className = "", isCollapsed = false, isTransitioning
   const searchTerm = search.get("search") ?? "";
   const hasPriceFilter = search.has("min_price") || search.has("max_price");
 
-  const pushFilterUrl = (overrides = {}) => {
+  const pushFilterUrl = useCallback((overrides = {}) => {
     const next = {
       priceRange,
       selectedSale,
@@ -119,7 +119,7 @@ const Sidebar = function ({ className = "", isCollapsed = false, isTransitioning
       // Next syncs native history changes to useSearchParams without waiting for the accordion to mount.
       window.history.pushState(null, "", query ? `/shop?${query}` : "/shop");
     }
-  };
+  }, [minPrice, maxPrice, priceRange, searchTerm, selectedAvailability, selectedBrand, selectedCategory, selectedColour, selectedSale, selectedSize, urlQueryString]);
 
   const updateFilterValue = (key, currentValue, setter, nextValue) => {
     const value = typeof nextValue === "function" ? nextValue(currentValue) : nextValue;
@@ -264,7 +264,7 @@ const Sidebar = function ({ className = "", isCollapsed = false, isTransitioning
     });
   }, [isCollapsed]);
 
-  const handleClearFilters = function () {
+  const handleClearFilters = useCallback(function () {
     setSelectedSale("");
     setSelectedBrand([]);
     setSelectedCategory([]);
@@ -282,12 +282,22 @@ const Sidebar = function ({ className = "", isCollapsed = false, isTransitioning
       selectedSize: [],
       selectedAvailability: [],
     });
-  };
+  }, [maxPrice, minPrice, pushFilterUrl]);
+  useEffect(() => {
+    if (!mobileDrawer) return undefined;
+    const clearFiltersFromMobileSummary = () => handleClearFilters();
+    window.addEventListener("kickflow:clear-shop-filters", clearFiltersFromMobileSummary);
+    return () => window.removeEventListener("kickflow:clear-shop-filters", clearFiltersFromMobileSummary);
+  }, [handleClearFilters, mobileDrawer]);
+
+  const asideLayoutClass = mobileDrawer
+    ? "flex h-full w-full min-h-0 flex-col overflow-hidden rounded-t-3xl rounded-b-none border border-(--color-border)/70 bg-(--color-surface-secondary)/95 pb-[env(safe-area-inset-bottom)] shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-md"
+    : "my-4 ml-4 flex h-[calc(100%-2rem)] w-[calc(100%-1rem)] min-h-0 shrink-0 flex-col overflow-hidden rounded-3xl border border-(--color-border)/70 bg-(--color-surface-secondary)/72 shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-md";
 
   return (
     // Match the desktop navbar's shared, translucent glass surface.
     <aside
-      className={`my-4 ml-4 flex h-[calc(100%-2rem)] w-[calc(100%-1rem)] min-h-0 shrink-0 flex-col overflow-hidden rounded-3xl border border-(--color-border)/70 bg-(--color-surface-secondary)/72 shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-md ${className}`}
+      className={`${asideLayoutClass} ${className}`}
     >
       <div ref={sidebarViewsRef} className="relative min-h-0 flex-1 overflow-hidden">
         <div ref={collapsedViewRef} aria-hidden={!isCollapsed} inert={!isCollapsed ? true : undefined} style={initiallyCollapsed ? undefined : { visibility: "hidden", opacity: 0, pointerEvents: "none" }} className="absolute inset-0 flex flex-col items-center gap-3 px-2 py-3 text-(--color-text-primary)">
@@ -330,8 +340,14 @@ const Sidebar = function ({ className = "", isCollapsed = false, isTransitioning
             ))}
           </nav>
         </div>
-        <div ref={expandedViewRef} aria-hidden={isCollapsed} inert={isCollapsed ? true : undefined} style={initiallyCollapsed ? { visibility: "hidden", opacity: 0, pointerEvents: "none" } : undefined} className="absolute inset-0 flex min-w-[284px] flex-col">
-          <header className="flex shrink-0 items-center justify-between px-4 pb-2 pt-4">
+        <div ref={expandedViewRef} aria-hidden={isCollapsed} inert={isCollapsed ? true : undefined} style={initiallyCollapsed ? { visibility: "hidden", opacity: 0, pointerEvents: "none" } : undefined} className={`absolute inset-0 flex flex-col ${mobileDrawer ? "min-w-0" : "min-w-[284px]"}`}>
+          <header className={`flex shrink-0 items-center justify-between px-4 pb-2 ${mobileDrawer ? "pt-3" : "pt-4"}`}>
+            {mobileDrawer ? (
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="grid size-9 place-items-center rounded-xl bg-(--color-brand-subtle) text-(--color-brand-hover)" aria-hidden="true"><ArrowDownWideNarrow className="size-4" /></span>
+                <div><p className="text-sm font-semibold text-(--color-text-primary)">Filters</p><p className="text-xs text-(--color-text-muted)">Refine your sneaker search</p></div>
+              </div>
+            ) : (
             <div className="flex min-w-0 items-center gap-3">
               {/* Keep the sidebar branding identical to the home page logo. */}
               <Link href="/" aria-label="KickFlow home" className="flex min-w-0 items-center">
@@ -340,6 +356,18 @@ const Sidebar = function ({ className = "", isCollapsed = false, isTransitioning
                 </span>
               </Link>
             </div>
+            )}
+            {mobileDrawer ? (
+              <button
+                type="button"
+                ref={mobileCloseButtonRef}
+                onClick={onCloseMobileDrawer}
+                aria-label="Close filters"
+                className="grid size-10 shrink-0 place-items-center rounded-full border border-(--color-border) text-(--color-text-secondary) hover:bg-(--color-surface-hover) focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--color-brand)"
+              >
+                <X aria-hidden="true" className="size-4" />
+              </button>
+            ) : (
             <button
               type="button"
               onClick={onToggleCollapse}
@@ -351,6 +379,7 @@ const Sidebar = function ({ className = "", isCollapsed = false, isTransitioning
             >
               <PanelLeftClose aria-hidden="true" className="size-4" />
             </button>
+            )}
           </header>
 
           {isLoading ? (

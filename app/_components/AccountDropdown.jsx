@@ -30,6 +30,7 @@ function getInitials(user) {
 export function AccountDropDownMenu({
   user,
   desktopMode = false,
+  compactMode = false,
   expanded = false,
   labelExpanded = expanded,
   onExpandedChange,
@@ -121,11 +122,13 @@ export function AccountDropDownMenu({
         onBlur={onBlur}
         className={`flex shrink-0 items-center gap-2 rounded-full transition-colors ${
           desktopMode
-            ? `min-h-11 max-w-[230px] px-2.5 ${expanded ? "bg-violet-100 text-neutral-950" : "text-white hover:bg-white/10"}`
+            ? compactMode
+              ? `size-8 min-h-0 justify-center px-0 ${expanded ? "bg-(--color-brand-subtle) text-(--color-brand-hover)" : "text-(--color-text-secondary) hover:bg-(--color-surface-hover) hover:text-(--color-text-primary)"}`
+              : `min-h-11 max-w-[230px] px-2.5 ${expanded ? "bg-violet-100 text-neutral-950" : "text-white hover:bg-white/10"}`
             : "text-left text-sm text-(--color-text-primary)"
         }`}
       >
-        <span className="relative grid size-8 shrink-0 place-items-center overflow-hidden rounded-full border border-white/15 bg-violet-700 text-[11px] font-semibold text-white">
+        <span className={`relative grid shrink-0 place-items-center overflow-hidden rounded-full border border-(--color-border) bg-(--color-brand) text-[11px] font-semibold text-white ${compactMode ? "size-7" : "size-8"}`}>
           {user?.avatar && failedAvatarUrl !== user.avatar ? (
             <Image
               src={user.avatar}
@@ -140,7 +143,7 @@ export function AccountDropDownMenu({
         </span>
         <span
           data-nav-label={labelKey}
-          className={desktopMode ? "nav-roll-label" : "flex min-w-0 flex-col leading-tight"}
+          className={desktopMode ? compactMode ? "sr-only" : "nav-roll-label" : "flex min-w-0 flex-col leading-tight"}
           aria-hidden={desktopMode && !labelExpanded}
         >
           <span className="font-medium">Account</span>

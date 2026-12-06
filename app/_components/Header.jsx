@@ -3,9 +3,57 @@ import { usePathname } from "next/navigation";
 import Logo from "./Logo";
 import Navigation from "./Navigation";
 import Searchbar from "./Searchbar";
+import Image from "next/image";
+import Link from "next/link";
+import { KickflowDarkModeIcon } from "../_lib/helper";
 
-const Header = function ({ className = "" }) {
+const Header = function ({
+  className = "",
+  mobileFilterOpen = false,
+  onToggleMobileFilters,
+  topLineRef,
+  middleLineRef,
+  bottomLineRef,
+  mobileFilterButtonRef,
+}) {
   const pathName = usePathname();
+
+  if (pathName === "/shop") {
+    return (
+      <header className={`relative flex h-16 w-full min-w-0 shrink-0 items-center justify-between px-2 md:h-20 md:px-5 ${className}`}>
+        <Link href="/" aria-label="KickFlow home" className="relative z-40 grid size-11 shrink-0 place-items-center md:hidden">
+          <Image
+            src={KickflowDarkModeIcon}
+            alt="KickFlow"
+            width={48}
+            height={48}
+            unoptimized
+            priority
+            className="size-12 object-contain"
+          />
+        </Link>
+
+        <Navigation mobileShop />
+
+        <button
+          ref={mobileFilterButtonRef}
+          type="button"
+          onClick={onToggleMobileFilters}
+          aria-label={mobileFilterOpen ? "Close filters" : "Open filters"}
+          aria-expanded={mobileFilterOpen}
+          aria-controls="mobile-shop-filter-drawer"
+          className="relative z-[60] grid size-11 shrink-0 place-items-center rounded-full border border-(--color-border)/70 bg-(--color-surface-secondary)/75 text-(--color-text-primary) shadow-[0_12px_34px_-18px_var(--color-background)] backdrop-blur-md transition hover:bg-(--color-surface-hover) focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--color-brand) md:hidden"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5 overflow-visible">
+            <line data-hamburger-line="topLine" ref={topLineRef} x1="5" y1="6" x2="19" y2="6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            <line data-hamburger-line="middleLine" ref={middleLineRef} x1="5" y1="12" x2="19" y2="12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            <line data-hamburger-line="bottomLine" ref={bottomLineRef} x1="5" y1="18" x2="19" y2="18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+        </button>
+      </header>
+    );
+  }
+
   return (
     <header
       className={`flex h-20 items-center justify-between md:px-5 ${className}`}

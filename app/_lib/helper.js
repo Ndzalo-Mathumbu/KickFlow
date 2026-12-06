@@ -30,3 +30,8 @@ export const KickflowLightModeIcon =
 
 export const KickflowDarkModeIcon =
   "https://d1kwz9lny18c3r.cloudfront.net/images/kickflowIcon_darkMode_official-removebg.png";
+
+// Keep the shop toolbar and its mobile header summary in sync with the URL filters.
+export const countActiveShopFilters = (searchParams) =>
+  ["brand", "colour", "category", "size", "price", "stock", "sale", "min_price", "max_price"]
+    .reduce((count, key) => count + searchParams.getAll(key).length, 0);

@@ -79,6 +79,7 @@ import { Skeleton } from "./UI/skeleton";
 import SneakerCard from "./SneakerCard";
 import { useShopStore } from "../_lib/Stores/shop-store";
 import { getSneakerPricing } from "../_lib/sneaker-card-utils";
+import { countActiveShopFilters } from "../_lib/helper";
 import { usePathname, useSearchParams } from "next/navigation";
 
 const PAGE_SIZE = 12;
@@ -110,18 +111,8 @@ const Shop = function () {
   const pageFromUrl = parsePageNumber(search.get("page"));
   const pageParam = search.get("page");
   const [activeSort, setActiveSort] = useState("featured");
-  const [currentPage, setCurrentPage] = useState(pageFromUrl);
 
-  const numFilters =
-    search.getAll(`brand`).length +
-    search.getAll(`colour`).length +
-    search.getAll(`category`).length +
-    search.getAll(`size`).length +
-    search.getAll(`price`).length +
-    search.getAll(`stock`).length +
-    search.getAll(`sale`).length +
-    search.getAll(`min_price`).length +
-    search.getAll(`max_price`).length;
+  const numFilters = countActiveShopFilters(search);
 
   const filteredSneakers = useShopStore((state) => state.sneakers);
   const isLoading = useShopStore((state) => state.isLoading);
@@ -152,7 +143,7 @@ const Shop = function () {
   // Sorting and filtering happen before these client-side page calculations.
   const totalCount = sortedSneakers.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
-  const visiblePage = Math.min(currentPage, totalPages);
+  const visiblePage = Math.min(pageFromUrl, totalPages);
   const paginatedProducts = sortedSneakers.slice(
     (visiblePage - 1) * PAGE_SIZE,
     visiblePage * PAGE_SIZE,
@@ -178,8 +169,6 @@ const Shop = function () {
   useEffect(() => {
     // Keep an incoming page while products load, then clamp it to the filtered result count.
     const resolvedPage = isLoading ? pageFromUrl : Math.min(pageFromUrl, totalPages);
-    setCurrentPage((page) => page === resolvedPage ? page : resolvedPage);
-
     const needsUrlCorrection = pageParam !== null && (
       resolvedPage === 1 || String(resolvedPage) !== pageParam
     );
@@ -197,14 +186,12 @@ const Shop = function () {
     const nextPage = Math.max(1, Math.min(page, totalPages));
     if (nextPage === visiblePage) return;
 
-    setCurrentPage(nextPage);
     updatePageUrl(nextPage);
     scrollToCatalogStart();
   };
 
   const selectSort = (sort) => {
     setActiveSort(sort);
-    setCurrentPage(1);
     updatePageUrl(1);
   };
 
@@ -231,7 +218,7 @@ const Shop = function () {
     }`;
 
   return (
-    <section className="mt-4 sm:mt-6 pb-10">
+    <section className="mt-4 sm:mt-6 min-w-0 w-full pb-10">
       <div ref={toolbarRef} className="sticky top-4 z-30 isolate flex w-full min-w-0 flex-wrap items-center justify-between gap-3 bg-(--color-background) before:pointer-events-none before:absolute before:-inset-x-5 before:-top-5 before:-bottom-1 before:-z-10 before:bg-(--color-background) before:backdrop-blur-md md:top-6 md:before:-top-[45px]">
         <div className="bg-(--color-surface-secondaryTwo)/45 border-[1.8px] border-(--color-border) px-4 py-2 rounded-md flex items-center justify-center text-sm text-(--color-text-secondary)">
           <p className="flex items-center gap-1.5">
@@ -316,7 +303,7 @@ const Shop = function () {
       {/* Product Grid */}
       {isLoading ? (
         <div className="@container relative z-10 mt-8">
-          <div className="grid grid-cols-1 gap-5 @lg:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4">
+          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3 sm:gap-5 @3xl:grid-cols-3 @5xl:grid-cols-4">
             {Array.from({ length: 8 }).map((_, idx) => (
               <div
                 key={idx}
@@ -348,7 +335,7 @@ const Shop = function () {
         </div>
       ) : (
         <div className="@container relative z-10 mt-8">
-          <div className="grid grid-cols-1 gap-5 @lg:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4">
+          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3 sm:gap-5 @3xl:grid-cols-3 @5xl:grid-cols-4">
             {paginatedProducts.map((sneaker, index) => (
               <SneakerCard
                 key={sneaker.id}
