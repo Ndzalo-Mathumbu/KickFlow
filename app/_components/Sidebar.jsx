@@ -82,6 +82,10 @@ const Sidebar = function ({ className = "", isCollapsed = false, isTransitioning
   const setStoreLoading = useShopStore((state) => state.setIsLoading);
 
   const urlQueryString = search.toString();
+  // Page is handled by the shop client after filtering; exclude it from product refetches.
+  const productFilterParams = new URLSearchParams(urlQueryString);
+  productFilterParams.delete("page");
+  const productFilterQueryString = productFilterParams.toString();
   const searchTerm = search.get("search") ?? "";
   const hasPriceFilter = search.has("min_price") || search.has("max_price");
 
@@ -111,6 +115,7 @@ const Sidebar = function ({ className = "", isCollapsed = false, isTransitioning
 
     const query = params.toString();
     if (query !== urlQueryString) {
+      // Rebuilding this filter query intentionally drops page so changed filters restart at page one.
       // Next syncs native history changes to useSearchParams without waiting for the accordion to mount.
       window.history.pushState(null, "", query ? `/shop?${query}` : "/shop");
     }
@@ -141,12 +146,12 @@ const Sidebar = function ({ className = "", isCollapsed = false, isTransitioning
       if (!hasPriceFilter) {
         setPriceRange([bounds.minPrice, bounds.maxPrice]);
       }
-      if (!urlQueryString) setSneakers(data);
+      if (!productFilterQueryString) setSneakers(data);
       setIsLoading(false);
     };
 
     const getFilteredProductsData = async function () {
-      const res = await fetch(`/api/filteredProducts?${urlQueryString}`);
+      const res = await fetch(`/api/filteredProducts?${productFilterQueryString}`);
 
       const data = await res.json();
 
@@ -154,9 +159,9 @@ const Sidebar = function ({ className = "", isCollapsed = false, isTransitioning
       setIsLoading(false);
     };
     setStoreLoading(true);
-    if (urlQueryString) getFilteredProductsData();
+    if (productFilterQueryString) getFilteredProductsData();
     getProductsData();
-  }, [hasPriceFilter, urlQueryString, setSneakers, setStoreLoading]);
+  }, [hasPriceFilter, productFilterQueryString, setSneakers, setStoreLoading]);
 
   const brands = [...new Set(sneaker.map((a) => a.brand))];
   const categories = [...new Set(sneaker.map((a) => a.category))];

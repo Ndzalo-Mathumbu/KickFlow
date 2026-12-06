@@ -61,8 +61,14 @@ const Shop = async function () {
 export default Shop;
  */
 
-import { ArrowDownUp, TrendingDown, TrendingUp } from "lucide-react";
-import { useState } from "react";
+import {
+  ArrowDownUp,
+  ChevronLeft,
+  ChevronRight,
+  TrendingDown,
+  TrendingUp,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -73,11 +79,38 @@ import { Skeleton } from "./UI/skeleton";
 import SneakerCard from "./SneakerCard";
 import { useShopStore } from "../_lib/Stores/shop-store";
 import { getSneakerPricing } from "../_lib/sneaker-card-utils";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+
+const PAGE_SIZE = 12;
+
+const parsePageNumber = (value) => {
+  const page = Number(value);
+  return Number.isSafeInteger(page) && page > 0 ? page : 1;
+};
+
+const getVisiblePageNumbers = (currentPage, totalPages) => {
+  if (totalPages <= 5) {
+    return Array.from({ length: totalPages }, (_, index) => index + 1);
+  }
+
+  // Keep the endpoints reachable while showing only the current page and its neighbors.
+  return [...new Set([
+    1,
+    Math.max(2, currentPage - 1),
+    currentPage,
+    Math.min(totalPages - 1, currentPage + 1),
+    totalPages,
+  ])].sort((left, right) => left - right);
+};
 
 const Shop = function () {
   const search = useSearchParams();
+  const pathname = usePathname();
+  const toolbarRef = useRef(null);
+  const pageFromUrl = parsePageNumber(search.get("page"));
+  const pageParam = search.get("page");
   const [activeSort, setActiveSort] = useState("featured");
+  const [currentPage, setCurrentPage] = useState(pageFromUrl);
 
   const numFilters =
     search.getAll(`brand`).length +
@@ -94,55 +127,93 @@ const Shop = function () {
   const isLoading = useShopStore((state) => state.isLoading);
   const setSneakers = useShopStore((state) => state.setSneakers);
 
-  const getEffectivePrice = (item) => getSneakerPricing(item).discountedPrice;
+  const sortedSneakers = useMemo(() => {
+    const products = [...filteredSneakers];
+    const effectivePrice = (item) => getSneakerPricing(item).discountedPrice;
 
-  const handleFeatured = function () {
-    setActiveSort("featured");
-    setSneakers([...filteredSneakers].sort((a, b) => Number(a.id) - Number(b.id)));
-  };
+    switch (activeSort) {
+      case "newest":
+        return products.sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+        );
+      case "popular":
+        return products.sort((a, b) => Number(b.rate || 0) - Number(a.rate || 0));
+      case "price-asc":
+        return products.sort((a, b) => effectivePrice(a) - effectivePrice(b));
+      case "price-desc":
+        return products.sort((a, b) => effectivePrice(b) - effectivePrice(a));
+      case "discount":
+        return products.sort((a, b) => Number(b.discount || 0) - Number(a.discount || 0));
+      default:
+        return products.sort((a, b) => Number(a.id) - Number(b.id));
+    }
+  }, [activeSort, filteredSneakers]);
 
-  const handleNewest = function () {
-    setActiveSort("newest");
-    setSneakers(
-      [...filteredSneakers].sort(
-        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-      ),
+  // Sorting and filtering happen before these client-side page calculations.
+  const totalCount = sortedSneakers.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const visiblePage = Math.min(currentPage, totalPages);
+  const paginatedProducts = sortedSneakers.slice(
+    (visiblePage - 1) * PAGE_SIZE,
+    visiblePage * PAGE_SIZE,
+  );
+  const firstVisibleItem = totalCount === 0 ? 0 : (visiblePage - 1) * PAGE_SIZE + 1;
+  const lastVisibleItem = Math.min(visiblePage * PAGE_SIZE, totalCount);
+  const visiblePages = getVisiblePageNumbers(visiblePage, totalPages);
+
+  const updatePageUrl = useCallback((page, replace = false) => {
+    const params = new URLSearchParams(window.location.search);
+    if (page > 1) params.set("page", String(page));
+    else params.delete("page");
+
+    const query = params.toString();
+    const nextUrl = `${pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl === currentUrl) return;
+
+    // Keep pagination bookmarkable and let browser back/forward restore the selected page.
+    window.history[replace ? "replaceState" : "pushState"](null, "", nextUrl);
+  }, [pathname]);
+
+  useEffect(() => {
+    // Keep an incoming page while products load, then clamp it to the filtered result count.
+    const resolvedPage = isLoading ? pageFromUrl : Math.min(pageFromUrl, totalPages);
+    setCurrentPage((page) => page === resolvedPage ? page : resolvedPage);
+
+    const needsUrlCorrection = pageParam !== null && (
+      resolvedPage === 1 || String(resolvedPage) !== pageParam
     );
+    if (!isLoading && needsUrlCorrection) updatePageUrl(resolvedPage, true);
+  }, [isLoading, pageFromUrl, pageParam, totalPages, updatePageUrl]);
+
+  const scrollToCatalogStart = () => {
+    // AppLayout's main element owns vertical scrolling, so keep the page header in view.
+    const scrollContainer = toolbarRef.current?.closest("main");
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    scrollContainer?.scrollTo({ top: 0, behavior: prefersReducedMotion ? "auto" : "smooth" });
   };
 
-  const handleMostPopular = function () {
-    setActiveSort("popular");
-    setSneakers(
-      [...filteredSneakers].sort((a, b) => Number(b.rate || 0) - Number(a.rate || 0)),
-    );
+  const goToPage = (page) => {
+    const nextPage = Math.max(1, Math.min(page, totalPages));
+    if (nextPage === visiblePage) return;
+
+    setCurrentPage(nextPage);
+    updatePageUrl(nextPage);
+    scrollToCatalogStart();
   };
 
-  const handleLowToHighPrice = function () {
-    setActiveSort("price-asc");
-    setSneakers(
-      [...filteredSneakers].sort(
-        (a, b) => getEffectivePrice(a) - getEffectivePrice(b),
-      ),
-    );
+  const selectSort = (sort) => {
+    setActiveSort(sort);
+    setCurrentPage(1);
+    updatePageUrl(1);
   };
 
-  const handleHighToLowPrice = function () {
-    setActiveSort("price-desc");
-    setSneakers(
-      [...filteredSneakers].sort(
-        (a, b) => getEffectivePrice(b) - getEffectivePrice(a),
-      ),
-    );
-  };
-
-  const handleBiggestDiscount = function () {
-    setActiveSort("discount");
-    setSneakers(
-      [...filteredSneakers].sort(
-        (a, b) => Number(b.discount || 0) - Number(a.discount || 0),
-      ),
-    );
-  };
+  const handleFeatured = () => selectSort("featured");
+  const handleNewest = () => selectSort("newest");
+  const handleMostPopular = () => selectSort("popular");
+  const handleLowToHighPrice = () => selectSort("price-asc");
+  const handleHighToLowPrice = () => selectSort("price-desc");
+  const handleBiggestDiscount = () => selectSort("discount");
 
   const handleBookmarkToggle = function (nextWishlist, sneakerID) {
     setSneakers(
@@ -161,7 +232,7 @@ const Shop = function () {
 
   return (
     <section className="mt-4 sm:mt-6 pb-10">
-      <div className="sticky top-4 z-30 isolate flex w-full min-w-0 flex-wrap items-center justify-between gap-3 bg-(--color-background) before:pointer-events-none before:absolute before:-inset-x-5 before:-top-5 before:-bottom-1 before:-z-10 before:bg-(--color-background) before:backdrop-blur-md md:top-6 md:before:-top-[45px]">
+      <div ref={toolbarRef} className="sticky top-4 z-30 isolate flex w-full min-w-0 flex-wrap items-center justify-between gap-3 bg-(--color-background) before:pointer-events-none before:absolute before:-inset-x-5 before:-top-5 before:-bottom-1 before:-z-10 before:bg-(--color-background) before:backdrop-blur-md md:top-6 md:before:-top-[45px]">
         <div className="bg-(--color-surface-secondaryTwo)/45 border-[1.8px] border-(--color-border) px-4 py-2 rounded-md flex items-center justify-center text-sm text-(--color-text-secondary)">
           <p className="flex items-center gap-1.5">
             Filters Applied:{" "}
@@ -278,7 +349,7 @@ const Shop = function () {
       ) : (
         <div className="@container relative z-10 mt-8">
           <div className="grid grid-cols-1 gap-5 @lg:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4">
-            {filteredSneakers.map((sneaker, index) => (
+            {paginatedProducts.map((sneaker, index) => (
               <SneakerCard
                 key={sneaker.id}
                 sneaker={sneaker}
@@ -288,6 +359,65 @@ const Shop = function () {
             ))}
           </div>
         </div>
+      )}
+
+      {!isLoading && totalCount > 0 && (
+        <nav
+          aria-label="Sneaker pagination"
+          className="mt-8 flex flex-col items-center justify-between gap-3 rounded-2xl border border-(--color-border)/70 bg-(--color-surface-secondary)/72 px-4 py-3 text-(--color-text-secondary) shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-md sm:flex-row"
+        >
+          <p aria-live="polite" className="text-xs sm:text-sm">
+            Showing {firstVisibleItem}–{lastVisibleItem} of {totalCount}
+          </p>
+
+          <div className="flex max-w-full flex-wrap items-center justify-center gap-1.5">
+            <button
+              type="button"
+              aria-label="Previous page"
+              onClick={() => goToPage(visiblePage - 1)}
+              disabled={visiblePage === 1}
+              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-(--color-border)/70 bg-(--color-surface-secondary)/70 px-3 text-xs text-(--color-text-secondary) transition-colors hover:bg-(--color-surface-hover) focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--color-brand) disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <ChevronLeft aria-hidden="true" className="size-4" />
+              Previous
+            </button>
+
+            {visiblePages.flatMap((page, index) => {
+              const previousPage = visiblePages[index - 1];
+              const hasGap = previousPage !== undefined && page - previousPage > 1;
+
+              return [
+                ...(hasGap
+                  ? [<span key={`ellipsis-${page}`} aria-hidden="true" className="px-1 text-xs text-(--color-text-muted)">…</span>]
+                  : []),
+                <button
+                  key={`page-${page}`}
+                  type="button"
+                  aria-label={`Go to page ${page}`}
+                  aria-current={visiblePage === page ? "page" : undefined}
+                  onClick={() => goToPage(page)}
+                  className={`grid size-9 shrink-0 place-items-center rounded-full border text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--color-brand) ${visiblePage === page
+                    ? "border-(--color-brand) bg-(--color-brand-subtle) font-semibold text-(--color-brand-hover)"
+                    : "border-(--color-border)/70 bg-(--color-surface-secondary)/70 text-(--color-text-secondary) hover:bg-(--color-surface-hover)"
+                  }`}
+                >
+                  {page}
+                </button>,
+              ];
+            })}
+
+            <button
+              type="button"
+              aria-label="Next page"
+              onClick={() => goToPage(visiblePage + 1)}
+              disabled={visiblePage === totalPages}
+              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-(--color-border)/70 bg-(--color-surface-secondary)/70 px-3 text-xs text-(--color-text-secondary) transition-colors hover:bg-(--color-surface-hover) focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--color-brand) disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Next
+              <ChevronRight aria-hidden="true" className="size-4" />
+            </button>
+          </div>
+        </nav>
       )}
     </section>
   );
