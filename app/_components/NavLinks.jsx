@@ -61,6 +61,7 @@ const NavLinks = function ({ mobileShop = false }) {
   const mobileSearchButtonRef = useRef(null);
   const searchSurfaceRef = useRef(null);
   const mobileNavRef = useRef(null);
+  const mobileDockControlsRef = useRef(null);
   const mobileSearchPanelRef = useRef(null);
   const mobileSearchInputRef = useRef(null);
   const mobileSearchSurfaceRef = useRef(null);
@@ -115,6 +116,59 @@ const NavLinks = function ({ mobileShop = false }) {
   };
 
   useEffect(() => () => clearTimeout(hoverClearTimerRef.current), []);
+
+  useEffect(() => {
+    const dock = mobileDockControlsRef.current;
+    if (!dock || pathname === "/" || isDesktopViewport) return undefined;
+
+    const scrollContainer = document.querySelector("main");
+    let lastY = scrollContainer?.scrollTop ?? window.scrollY;
+    let dockHidden = false;
+    let animation;
+    const setDockVisible = (visible) => {
+      if (dockHidden === !visible) return;
+      dockHidden = !visible;
+      animation?.kill();
+      if (!visible) {
+        setAccountOpen(false);
+        dock.style.pointerEvents = "none";
+      } else {
+        dock.style.pointerEvents = "auto";
+      }
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      animation = gsap.to(dock, {
+        yPercent: visible ? 0 : 140,
+        autoAlpha: visible ? 1 : 0,
+        duration: reducedMotion ? 0 : 0.24,
+        ease: "power2.out",
+        overwrite: "auto",
+      });
+    };
+    gsap.set(dock, { yPercent: 0, autoAlpha: 1, pointerEvents: "auto" });
+
+    const onScroll = (event) => {
+      const target = event.currentTarget;
+      const currentY = target === window ? window.scrollY : target.scrollTop;
+      const delta = currentY - lastY;
+      const popupOpen = accountOpen || document.documentElement.dataset.edgePanelOpen === "true";
+      if (popupOpen || currentY <= 10) {
+        setDockVisible(true);
+      } else if (delta > 6) {
+        setDockVisible(false);
+      } else if (delta < -6) {
+        setDockVisible(true);
+      }
+      lastY = currentY;
+    };
+
+    const source = scrollContainer ?? window;
+    source.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      source.removeEventListener("scroll", onScroll);
+      animation?.kill();
+      gsap.set(dock, { clearProps: "transform,opacity,visibility,pointerEvents" });
+    };
+  }, [pathname, isDesktopViewport, accountOpen]);
 
   const refreshNavigationData = useCallback(async () => {
     try {
@@ -338,6 +392,7 @@ const NavLinks = function ({ mobileShop = false }) {
           : "pointer-events-none fixed inset-x-0 bottom-4 z-50 flex items-center justify-center gap-3 bg-transparent px-2 lg:hidden"
       }
     >
+      <div ref={mobileDockControlsRef} className="flex items-center gap-3">
       <nav
         aria-label="Shop navigation"
         className="pointer-events-auto flex flex-nowrap items-center gap-0.5 whitespace-nowrap rounded-full border border-white/[0.08] bg-[#131318]/80 p-1 text-(--color-text-primary) shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-xl min-[380px]:gap-1"
@@ -415,6 +470,7 @@ const NavLinks = function ({ mobileShop = false }) {
           )}
         </button>
       )}
+      </div>
 
       {searchSupported && (
         <div

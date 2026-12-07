@@ -196,6 +196,11 @@ const Shop = function () {
     return () => window.removeEventListener("keydown", close);
   }, [edgeOpen]);
 
+  useEffect(() => {
+    document.documentElement.dataset.edgePanelOpen = String(edgeOpen);
+    return () => { delete document.documentElement.dataset.edgePanelOpen; };
+  }, [edgeOpen]);
+
   const numFilters = countActiveShopFilters(search);
 
   const filteredSneakers = useShopStore((state) => state.sneakers);

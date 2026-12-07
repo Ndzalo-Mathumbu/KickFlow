@@ -272,7 +272,9 @@ const AppLayout = function ({ children }) {
   if (pathName === "/") {
     return (
       <div className="min-h-dvh w-full min-w-0">
-        <Header />
+        <Suspense fallback={null}>
+          <Header />
+        </Suspense>
         <Main className="h-dvh w-full min-w-0 overflow-hidden bg-transparent p-0">{children}</Main>
       </div>
     );
