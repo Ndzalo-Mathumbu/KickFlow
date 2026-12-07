@@ -68,7 +68,7 @@ import {
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -82,7 +82,7 @@ import { getSneakerPricing } from "../_lib/sneaker-card-utils";
 import { countActiveShopFilters } from "../_lib/helper";
 import { usePathname, useSearchParams } from "next/navigation";
 import gsap from "gsap";
-import { SlidersHorizontal, X } from "lucide-react";
+import { X } from "lucide-react";
 
 const PAGE_SIZE = 12;
 
@@ -116,24 +116,81 @@ const Shop = function () {
   const [edgeOpen, setEdgeOpen] = useState(false);
   const [edgeFilters, setEdgeFilters] = useState({ filters: [], remove: [], count: 0 });
   const edgeRef = useRef(null);
+  const edgeContextRef = useRef(null);
+  const edgeTweenRef = useRef(null);
+  const edgeMountedRef = useRef(false);
 
   useEffect(() => {
     const update = (event) => setEdgeFilters(event.detail);
+    const toggle = () => setEdgeOpen((open) => !open);
+    const close = () => setEdgeOpen(false);
     window.addEventListener("kickflow:shop-filter-state", update);
-    return () => window.removeEventListener("kickflow:shop-filter-state", update);
+    window.addEventListener("kickflow:toggle-edge-panel", toggle);
+    window.addEventListener("kickflow:close-edge-panel", close);
+    return () => {
+      window.removeEventListener("kickflow:shop-filter-state", update);
+      window.removeEventListener("kickflow:toggle-edge-panel", toggle);
+      window.removeEventListener("kickflow:close-edge-panel", close);
+    };
   }, []);
-  useEffect(() => {
-    if (!edgeRef.current) return;
+
+  useLayoutEffect(() => {
     const node = edgeRef.current;
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduceMotion) { node.style.opacity = edgeOpen ? "1" : "0"; node.style.pointerEvents = edgeOpen ? "auto" : "none"; gsap.set(node, { xPercent: edgeOpen ? 0 : 115 }); return; }
+    if (!node) return undefined;
+
     const ctx = gsap.context(() => {
-      gsap.to(node, { xPercent: edgeOpen ? 0 : 115, autoAlpha: edgeOpen ? 1 : 0, duration: 0.36, ease: edgeOpen ? "power3.out" : "power3.in", overwrite: "auto", onStart: () => { if (edgeOpen) node.style.pointerEvents = "auto"; }, onComplete: () => { if (!edgeOpen) node.style.pointerEvents = "none"; } });
+      // Keep the compact edge panel off-screen on the right before first paint.
+      gsap.set(node, { xPercent: 115, autoAlpha: 0, pointerEvents: "none" });
     }, node);
-    return () => ctx.revert();
+    edgeContextRef.current = ctx;
+
+    return () => {
+      edgeTweenRef.current?.kill();
+      ctx.revert();
+      edgeContextRef.current = null;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const node = edgeRef.current;
+    const ctx = edgeContextRef.current;
+    if (!node || !ctx) return;
+
+    if (!edgeMountedRef.current) {
+      edgeMountedRef.current = true;
+      if (!edgeOpen) return;
+    }
+
+    ctx.add(() => {
+      edgeTweenRef.current?.kill();
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reduceMotion) {
+        gsap.set(node, {
+          xPercent: edgeOpen ? 0 : 115,
+          autoAlpha: edgeOpen ? 1 : 0,
+          pointerEvents: edgeOpen ? "auto" : "none",
+        });
+        return;
+      }
+
+      if (edgeOpen) {
+        gsap.set(node, { pointerEvents: "auto" });
+      }
+      edgeTweenRef.current = gsap.to(node, {
+        xPercent: edgeOpen ? 0 : 115,
+        autoAlpha: edgeOpen ? 1 : 0,
+        duration: edgeOpen ? 0.34 : 0.24,
+        ease: edgeOpen ? "power3.out" : "power3.in",
+        overwrite: "auto",
+        onComplete: () => {
+          if (!edgeOpen) gsap.set(node, { pointerEvents: "none" });
+        },
+      });
+    });
   }, [edgeOpen]);
+
   useEffect(() => {
-    if (!edgeOpen) return;
+    if (!edgeOpen) return undefined;
     const close = (event) => { if (event.key === "Escape") setEdgeOpen(false); };
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
@@ -244,20 +301,91 @@ const Shop = function () {
         : "text-(--color-text-secondary)"
     }`;
 
+  const activeEdgeCount = edgeFilters.count || numFilters;
+
   return (
-    <section className="mt-4 sm:mt-6 min-w-0 w-full pb-10">
-      <button type="button" onClick={() => setEdgeOpen(true)} className="fixed right-3 top-20 z-40 grid size-11 place-items-center rounded-full border border-(--color-border)/70 bg-(--color-surface-secondary)/85 text-(--color-text-primary) shadow-xl backdrop-blur-lg md:hidden" aria-label={`Open shop controls, ${numFilters} filters active`}><SlidersHorizontal className="size-5" />{numFilters > 0 && <span className="absolute -right-1 -top-1 grid size-5 place-items-center rounded-full bg-(--color-brand) text-[10px] text-white">{numFilters}</span>}</button>
-      {edgeOpen && <button type="button" aria-label="Close shop controls" onClick={() => setEdgeOpen(false)} className="fixed inset-0 z-40 bg-transparent md:hidden" />}
-      <aside ref={edgeRef} onClick={(event) => event.stopPropagation()} className="fixed right-3 top-20 z-50 flex max-h-[75vh] w-[min(230px,72vw)] flex-col overflow-y-auto rounded-[28px] border border-(--color-border)/70 bg-(--color-surface-secondary)/90 p-4 text-(--color-text-primary) shadow-2xl backdrop-blur-xl md:hidden" style={{ transform: "translateX(115%)", opacity: 0, visibility: "hidden", pointerEvents: "none" }}>
-        <div className="mb-2 flex items-center justify-between"><h2 className="text-sm font-semibold">Shop controls</h2><button type="button" onClick={() => setEdgeOpen(false)} aria-label="Close"><X className="size-4" /></button></div>
-        <p className="text-xs text-(--color-text-secondary)">Filters Applied ({edgeFilters.count})</p>
-        {edgeFilters.count > 0 && <div className="mt-2 flex flex-wrap gap-1">{edgeFilters.filters.map((label, i) => <button key={`${label}-${i}`} type="button" onClick={() => edgeFilters.remove[i]?.()} className="rounded-full border border-(--color-border) px-2 py-1 text-[10px]">{label} ×</button>)}</div>}
-        {edgeFilters.count > 0 && <button type="button" onClick={() => window.dispatchEvent(new Event("kickflow:clear-shop-filters"))} className="mt-2 self-start text-xs text-(--color-brand-hover)">Clear All</button>}
-        <hr className="my-3 border-(--color-border)" /><p className="mb-2 text-xs font-semibold">Sort By</p>
-        {[ ["featured","Featured",handleFeatured], ["newest","Newest",handleNewest], ["popular","Most Popular",handleMostPopular], ["price-asc","Price: Low to High",handleLowToHighPrice], ["discount","Biggest Discount",handleBiggestDiscount] ].map(([key,label,fn]) => <button key={key} type="button" onClick={fn} className={`rounded-lg px-2 py-2 text-left text-xs ${activeSort===key ? "bg-(--color-brand-subtle) text-(--color-brand-hover)" : "text-(--color-text-secondary)"}`}>{label}</button>)}
-        <button type="button" onClick={() => { setEdgeOpen(false); window.dispatchEvent(new Event("kickflow:open-shop-filters")); }} className="mt-3 rounded-full bg-(--color-brand-subtle) px-3 py-2 text-xs font-semibold text-(--color-brand-hover)">All Filters</button>
+    <section className="mt-4 sm:mt-6 min-w-0 w-full pb-24 lg:pb-10">
+      {edgeOpen && (
+        <button
+          type="button"
+          aria-label="Close shop controls"
+          onClick={() => setEdgeOpen(false)}
+          className="fixed inset-0 z-40 bg-transparent lg:hidden"
+        />
+      )}
+      <aside
+        ref={edgeRef}
+        aria-hidden={!edgeOpen}
+        inert={!edgeOpen}
+        onClick={(event) => event.stopPropagation()}
+        className="fixed right-3 bottom-20 z-50 flex max-h-[70dvh] w-[235px] max-w-[75vw] flex-col overflow-y-auto rounded-[28px] border border-white/[0.08] bg-[#131318]/80 p-4 text-(--color-text-primary) shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-xl lg:hidden"
+      >
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="text-sm font-semibold">Shop controls</h2>
+          <button
+            type="button"
+            onClick={() => setEdgeOpen(false)}
+            aria-label="Close shop controls"
+            className="grid size-7 place-items-center rounded-full text-(--color-text-muted) transition hover:bg-(--color-surface-hover) hover:text-(--color-text-primary)"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+        <p className="text-xs text-(--color-text-secondary)">Filters Applied ({activeEdgeCount})</p>
+        {edgeFilters.filters.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {edgeFilters.filters.map((label, i) => (
+              <button
+                key={`${label}-${i}`}
+                type="button"
+                onClick={() => edgeFilters.remove[i]?.()}
+                className="rounded-full border border-(--color-border) px-2 py-1 text-[10px] text-(--color-text-secondary) hover:border-(--color-brand-hover)"
+              >
+                {label} ×
+              </button>
+            ))}
+          </div>
+        )}
+        {activeEdgeCount > 0 && (
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new Event("kickflow:clear-shop-filters"))}
+            className="mt-2 self-start text-xs font-medium text-(--color-brand-hover) hover:underline"
+          >
+            Clear All
+          </button>
+        )}
+        <hr className="my-3 border-(--color-border)" />
+        <p className="mb-2 text-xs font-semibold">Sort By</p>
+        {[
+          ["featured", "Featured", handleFeatured],
+          ["newest", "Newest", handleNewest],
+          ["popular", "Most Popular", handleMostPopular],
+          ["price-asc", "Price: Low to High", handleLowToHighPrice],
+          ["price-desc", "Price: High to Low", handleHighToLowPrice],
+          ["discount", "Biggest Discount", handleBiggestDiscount],
+        ].map(([key, label, fn]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={fn}
+            className={`rounded-lg px-2 py-2 text-left text-xs transition-colors ${activeSort === key ? "bg-(--color-brand-subtle) text-(--color-brand-hover) font-medium" : "text-(--color-text-secondary) hover:bg-(--color-surface-hover)"}`}
+          >
+            {label}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => {
+            setEdgeOpen(false);
+            window.dispatchEvent(new Event("kickflow:open-shop-filters"));
+          }}
+          className="mt-3 rounded-full bg-(--color-brand-subtle) px-3 py-2 text-xs font-semibold text-(--color-brand-hover) transition hover:bg-(--color-brand) hover:text-white"
+        >
+          All Filters
+        </button>
       </aside>
-      <div ref={toolbarRef} className="sticky top-4 z-30 isolate hidden w-full min-w-0 flex-wrap items-center justify-between gap-3 bg-(--color-background) before:pointer-events-none before:absolute before:-inset-x-5 before:-top-5 before:-bottom-1 before:-z-10 before:bg-(--color-background) before:backdrop-blur-md md:flex md:top-6 md:before:-top-[45px]">
+      <div ref={toolbarRef} className="sticky top-6 z-30 isolate hidden w-full min-w-0 flex-wrap items-center justify-between gap-3 bg-(--color-background) before:pointer-events-none before:absolute before:-inset-x-5 before:-top-[45px] before:-bottom-1 before:-z-10 before:bg-(--color-background) before:backdrop-blur-md lg:flex">
         <div className="bg-(--color-surface-secondaryTwo)/45 border-[1.8px] border-(--color-border) px-4 py-2 rounded-md flex items-center justify-center text-sm text-(--color-text-secondary)">
           <p className="flex items-center gap-1.5">
             Filters Applied:{" "}

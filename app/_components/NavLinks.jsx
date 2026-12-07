@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import gsap from "gsap";
 import {
@@ -12,7 +13,9 @@ import {
   Sparkles,
   Store,
   X,
+  SlidersHorizontal,
 } from "lucide-react";
+import { countActiveShopFilters } from "../_lib/helper";
 import { getNavigationData } from "@/app/_lib/actions";
 import { AccountDropDownMenu } from "./AccountDropdown";
 
@@ -35,8 +38,21 @@ function isEditableTarget(target) {
   );
 }
 
+const subscribeDesktopViewport = (onStoreChange) => {
+  const mql = window.matchMedia("(min-width: 1024px)");
+  mql.addEventListener("change", onStoreChange);
+  return () => mql.removeEventListener("change", onStoreChange);
+};
+const getDesktopViewportSnapshot = () => window.matchMedia("(min-width: 1024px)").matches;
+const getDesktopViewportServerSnapshot = () => true;
+const subscribeNoop = () => () => {};
+const getClientTrue = () => true;
+const getClientFalse = () => false;
+
 const NavLinks = function ({ mobileShop = false }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const activeShopFilterCount = countActiveShopFilters(searchParams);
   const router = useRouter();
   const rootRef = useRef(null);
   const searchPanelRef = useRef(null);
@@ -61,6 +77,12 @@ const NavLinks = function ({ mobileShop = false }) {
   const [searchText, setSearchText] = useState("");
   const [searchResults, setSearchResults] = useState([]);
   const [searchLoading, setSearchLoading] = useState(false);
+  const isDesktopViewport = useSyncExternalStore(
+    subscribeDesktopViewport,
+    getDesktopViewportSnapshot,
+    getDesktopViewportServerSnapshot,
+  );
+  const isClient = useSyncExternalStore(subscribeNoop, getClientTrue, getClientFalse);
 
   const activeRouteKey = desktopItems.find((item) =>
     pathname === item.href || pathname.startsWith(`${item.href}/`),
@@ -168,47 +190,51 @@ const NavLinks = function ({ mobileShop = false }) {
   }, [activeRouteKey, hoveredKey, focusedKey, searchOpen, accountOpen, isLabelVisible]);
 
   useEffect(() => {
-    const panels = [searchPanelRef.current, mobileSearchPanelRef.current].filter(Boolean);
-    const surfaces = [searchSurfaceRef.current, mobileSearchSurfaceRef.current].filter(Boolean);
-    if (!panels.length || !surfaces.length || !animationContext.current) return;
+    const activePanel = isDesktopViewport ? searchPanelRef.current : mobileSearchPanelRef.current;
+    const activeSurface = isDesktopViewport ? searchSurfaceRef.current : mobileSearchSurfaceRef.current;
+    const inactivePanel = isDesktopViewport ? mobileSearchPanelRef.current : searchPanelRef.current;
+    if (inactivePanel) {
+      gsap.set(inactivePanel, { autoAlpha: 0, pointerEvents: "none" });
+    }
+    if (!activePanel || !activeSurface || !animationContext.current) return;
 
     animationContext.current.add(() => {
       const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       searchTimelineRef.current?.kill();
-      gsap.killTweensOf(surfaces);
+      gsap.killTweensOf(activeSurface);
 
       if (reduceMotion) {
-        gsap.set(panels, {
+        gsap.set(activePanel, {
           autoAlpha: searchOpen ? 1 : 0,
           pointerEvents: searchOpen ? "auto" : "none",
         });
-        gsap.set(surfaces, { y: 0, scaleX: 1, autoAlpha: searchOpen ? 1 : 0 });
+        gsap.set(activeSurface, { y: 0, scaleX: 1, autoAlpha: searchOpen ? 1 : 0 });
         return;
       }
 
       if (searchOpen) {
-        gsap.set(panels, { autoAlpha: 1, pointerEvents: "auto" });
+        gsap.set(activePanel, { autoAlpha: 1, pointerEvents: "auto" });
         // Animate the input surface, not its transparent positioning wrapper.
         searchTimelineRef.current = gsap.timeline({ defaults: { overwrite: "auto" } })
-          .fromTo(surfaces,
+          .fromTo(activeSurface,
             { y: -22, scaleX: 0.94, autoAlpha: 0, transformOrigin: "center top" },
             { y: 0, scaleX: 0.94, autoAlpha: 1, duration: 0.16, ease: "power2.out" },
           )
-          .to(surfaces, { scaleX: 1, duration: 0.18, ease: "power2.out" });
+          .to(activeSurface, { scaleX: 1, duration: 0.18, ease: "power2.out" });
       } else {
-        gsap.set(panels, { pointerEvents: "none" });
+        gsap.set(activePanel, { pointerEvents: "none" });
         searchTimelineRef.current = gsap.timeline({
           defaults: { overwrite: "auto" },
-          onComplete: () => gsap.set(panels, { autoAlpha: 0 }),
-        }).to(surfaces, { y: -22, scaleX: 0.94, autoAlpha: 0, duration: 0.18, ease: "power2.in" });
+          onComplete: () => gsap.set(activePanel, { autoAlpha: 0 }),
+        }).to(activeSurface, { y: -22, scaleX: 0.94, autoAlpha: 0, duration: 0.18, ease: "power2.in" });
       }
     });
-  }, [searchOpen]);
+  }, [searchOpen, isDesktopViewport]);
 
   useEffect(() => {
     if (!searchOpen) return undefined;
     const focusFrame = requestAnimationFrame(() => {
-      const isSmallScreen = window.matchMedia("(max-width: 767px)").matches;
+      const isSmallScreen = window.matchMedia("(max-width: 1023px)").matches;
       (isSmallScreen ? mobileSearchInputRef.current : searchInputRef.current)?.focus();
     });
     return () => cancelAnimationFrame(focusFrame);
@@ -246,13 +272,14 @@ const NavLinks = function ({ mobileShop = false }) {
     setSearchResults([]);
     setSearchLoading(false);
     if (restoreFocus) requestAnimationFrame(() => {
-      const isSmallScreen = window.matchMedia("(max-width: 767px)").matches;
+      const isSmallScreen = window.matchMedia("(max-width: 1023px)").matches;
       (isSmallScreen ? mobileSearchButtonRef.current : searchButtonRef.current)?.focus();
     });
   }, []);
 
   const openSearch = useCallback(() => {
     setAccountOpen(false);
+    window.dispatchEvent(new Event("kickflow:close-edge-panel"));
     setSearchOpen(true);
   }, []);
 
@@ -298,18 +325,159 @@ const NavLinks = function ({ mobileShop = false }) {
     setSearchOpen(false);
     setSearchResults([]);
     setSearchLoading(false);
+    if (open) window.dispatchEvent(new Event("kickflow:close-edge-panel"));
     setAccountOpen(open);
   };
 
+  const mobileDockContent = mobileShop ? (
+    <div
+      ref={mobileNavRef}
+      className={
+        pathname === "/"
+          ? "pointer-events-none fixed inset-x-0 top-3 bottom-auto z-50 flex justify-end bg-transparent px-3 lg:hidden"
+          : "pointer-events-none fixed inset-x-0 bottom-4 z-50 flex items-center justify-center gap-3 bg-transparent px-2 lg:hidden"
+      }
+    >
+      <nav
+        aria-label="Shop navigation"
+        className="pointer-events-auto flex flex-nowrap items-center gap-0.5 whitespace-nowrap rounded-full border border-white/[0.08] bg-[#131318]/80 p-1 text-(--color-text-primary) shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-xl min-[380px]:gap-1"
+      >
+        {desktopItems.map(({ key, label, href, Icon }) => {
+          const active = activeRouteKey === key;
+          return (
+            <Link
+              key={key}
+              href={href}
+              transitionTypes={["slide-in"]}
+              onClick={() => { closeSearch(); setAccountOpen(false); }}
+              aria-label={label}
+              aria-current={active ? "page" : undefined}
+              title={label}
+              className={`grid size-7 shrink-0 place-items-center rounded-full transition-colors min-[380px]:size-8 ${active ? "bg-(--color-brand-subtle) text-(--color-brand-hover)" : "text-(--color-text-secondary) hover:bg-(--color-surface-hover) hover:text-(--color-text-primary)"}`}
+            >
+              <Icon aria-hidden="true" className="size-4" />
+            </Link>
+          );
+        })}
+
+        {searchSupported && <button
+          ref={mobileSearchButtonRef}
+          type="button"
+          onClick={() => searchOpen ? closeSearch() : openSearch()}
+          aria-label={searchOpen ? "Close search" : "Open search"}
+          aria-expanded={searchOpen}
+          title="Search"
+          className={`grid size-7 shrink-0 place-items-center rounded-full transition-colors min-[380px]:size-8 ${searchOpen ? "bg-(--color-brand-subtle) text-(--color-brand-hover)" : "text-(--color-text-secondary) hover:bg-(--color-surface-hover) hover:text-(--color-text-primary)"}`}
+        >
+          {searchOpen ? <X aria-hidden="true" className="size-4" /> : <Search aria-hidden="true" className="size-4" />}
+        </button>}
+
+        <Link
+          href="/cart"
+          transitionTypes={["slide-in"]}
+          onClick={() => { closeSearch(); setAccountOpen(false); }}
+          aria-label={cartCount > 0 ? `Cart, ${cartCount} items` : "Cart"}
+          aria-current={activeRouteKey === "cart" ? "page" : undefined}
+          title="Cart"
+          className={`relative grid size-7 shrink-0 place-items-center rounded-full transition-colors min-[380px]:size-8 ${activeRouteKey === "cart" ? "bg-(--color-brand-subtle) text-(--color-brand-hover)" : "text-(--color-text-secondary) hover:bg-(--color-surface-hover) hover:text-(--color-text-primary)"}`}
+        >
+          <ShoppingBag aria-hidden="true" className="size-4" />
+          {cartCount > 0 && <span className="absolute -right-0.5 -top-0.5 grid min-w-3.5 place-items-center rounded-full bg-(--color-brand) px-1 text-[8px] font-semibold leading-3 text-white">{cartCount > 99 ? "99+" : cartCount}</span>}
+        </Link>
+
+        <AccountDropDownMenu
+          user={profile}
+          desktopMode
+          compactMode
+          mobileAnchorBottom={pathname !== "/"}
+          expanded={!isDesktopViewport && accountOpen}
+          labelExpanded={false}
+          onExpandedChange={handleAccountOpenChange}
+        />
+      </nav>
+
+      {pathname === "/shop" && (
+        <button
+          type="button"
+          onClick={() => {
+            closeSearch();
+            setAccountOpen(false);
+            window.dispatchEvent(new Event("kickflow:toggle-edge-panel"));
+          }}
+          aria-label={`Filter and sort, ${activeShopFilterCount} active filters`}
+          className="pointer-events-auto relative z-[60] grid size-10 shrink-0 place-items-center rounded-full border border-white/[0.08] bg-[#131318]/80 text-(--color-text-primary) shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-xl transition hover:bg-(--color-surface-hover)"
+        >
+          <SlidersHorizontal className="size-4" />
+          {activeShopFilterCount > 0 && (
+            <span className="absolute -right-1 -top-1 grid size-5 place-items-center rounded-full bg-(--color-brand) text-[10px] text-white">
+              {activeShopFilterCount}
+            </span>
+          )}
+        </button>
+      )}
+
+      {searchSupported && (
+        <div
+          ref={mobileSearchPanelRef}
+          aria-hidden={!searchOpen}
+          inert={!searchOpen}
+          className={`fixed left-1/2 top-16 z-[110] w-[min(28rem,calc(100vw-1.5rem))] -translate-x-1/2 pt-2 sm:top-20 ${searchOpen ? "pointer-events-auto" : "pointer-events-none"} invisible opacity-0`}
+        >
+          <form
+            ref={mobileSearchSurfaceRef}
+            role="search"
+            onSubmit={(event) => { event.preventDefault(); selectSearchResult(searchText); }}
+            className="flex min-h-12 items-center gap-3 rounded-full border border-white/[0.10] bg-[#131318]/85 px-4 text-white shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-xl focus-within:border-(--color-brand-hover)"
+          >
+            <Search aria-hidden="true" className="size-4 shrink-0 text-(--color-text-muted)" />
+            <input
+              ref={mobileSearchInputRef}
+              type="search"
+              value={searchText}
+              onChange={(event) => {
+                setSearchText(event.target.value);
+                setSearchResults([]);
+                setSearchLoading(false);
+              }}
+              placeholder="Search sneakers and brands"
+              aria-label="Search sneakers"
+              tabIndex={searchOpen ? 0 : -1}
+              className="min-w-0 flex-1 bg-transparent py-3 text-sm outline-none placeholder:text-(--color-text-muted)"
+            />
+            {searchText ? (
+              <button type="button" onClick={() => { setSearchText(""); setSearchResults([]); mobileSearchInputRef.current?.focus(); }} aria-label="Clear search" className="grid size-8 shrink-0 place-items-center rounded-full text-(--color-text-muted) hover:bg-(--color-surface-hover)">
+                <X aria-hidden="true" className="size-4" />
+              </button>
+            ) : (
+              <button type="button" onClick={() => closeSearch(true)} aria-label="Close search" className="grid size-8 shrink-0 place-items-center rounded-full text-(--color-text-muted) hover:bg-(--color-surface-hover)">
+                <X aria-hidden="true" className="size-4" />
+              </button>
+            )}
+          </form>
+          {(searchLoading || searchResults.length > 0 || searchText.trim().length >= 2) && (
+            <div className="mt-2 max-h-64 overflow-y-auto overscroll-contain rounded-2xl border border-white/[0.08] bg-[#131318]/80 p-1.5 text-(--color-text-primary) shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-xl">
+              {searchLoading ? <p className="px-3 py-3 text-sm text-(--color-text-muted)">Searching sneakers...</p> : searchResults.length > 0 ? searchResults.slice(0, 7).map((product) => (
+                <button key={product.id} type="button" onClick={() => selectSearchResult(product.name)} className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-(--color-surface-hover)">
+                  <span className="min-w-0"><span className="block truncate text-sm font-medium">{product.name}</span><span className="mt-0.5 block truncate text-xs text-(--color-text-muted)">{product.brand} · {product.color}</span></span>
+                  <span className="shrink-0 text-xs text-(--color-text-secondary)">R {Number(product.price || 0).toLocaleString("en-ZA")}</span>
+                </button>
+              )) : <p className="px-3 py-3 text-sm text-(--color-text-muted)">No matching sneakers found.</p>}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  ) : null;
+
   return (
     <>
-      <div className={`pointer-events-none z-40 ${pathname === "/" ? "relative inset-auto top-auto left-auto hidden translate-x-0 md:flex" : "fixed inset-x-0 top-4 hidden -translate-x-0 md:flex md:justify-center"}`}>
+      <div className={`pointer-events-none z-40 ${pathname === "/" ? "relative inset-auto top-auto left-auto hidden translate-x-0 lg:flex" : "fixed inset-x-0 top-4 hidden -translate-x-0 lg:flex lg:justify-center"}`}>
         <div ref={rootRef} className="pointer-events-auto relative isolate">
           {/* The floating pill stays out of page flow; only its labels grow during selection. */}
           {/* Keep the navbar and sidebar on the same global glass surface token. */}
           <nav
             aria-label="Main navigation"
-            className="relative z-20 flex w-max max-w-[calc(100vw-2rem)] items-center gap-1 rounded-full border border-(--color-border)/70 bg-(--color-surface-secondary)/72 p-2 text-sm text-white shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-md"
+            className="relative z-20 flex w-max max-w-[calc(100vw-2rem)] items-center gap-1 rounded-full border border-white/[0.08] bg-[#131318]/80 p-2 text-sm text-white shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-xl"
           >
             {desktopItems.map(({ key, label, href, Icon }) => {
               const active = activeRouteKey === key;
@@ -387,7 +555,7 @@ const NavLinks = function ({ mobileShop = false }) {
             <AccountDropDownMenu
               user={profile}
               desktopMode
-              expanded={accountOpen}
+              expanded={isDesktopViewport && accountOpen}
               labelExpanded={isLabelVisible("account")}
               onExpandedChange={handleAccountOpenChange}
               labelKey="account"
@@ -447,7 +615,7 @@ const NavLinks = function ({ mobileShop = false }) {
       </div>
 
       {/* Keep the established text navigation on routes outside the shop. */}
-      <div className={`${mobileShop ? "hidden" : "flex"} items-center md:hidden`}>
+      <div className={`${mobileShop ? "hidden" : "flex"} items-center lg:hidden`}>
         <div className="flex items-center gap-3 text-sm">
           {pathname !== "/trending" && <Link href="/trending" transitionTypes={["slide-in"]}>Trending</Link>}
           {pathname !== "/new-arrivals" && <Link href="/new-arrivals" transitionTypes={["slide-in"]}>New Arrivals</Link>}
@@ -459,112 +627,9 @@ const NavLinks = function ({ mobileShop = false }) {
       </div>
 
       {mobileShop && (
-        <div
-          ref={mobileNavRef}
-          className={`pointer-events-none ${pathname === "/" ? "relative inset-auto block translate-x-0 translate-y-0" : "absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"} z-30 md:hidden`}
-        >
-          <nav
-            aria-label="Shop navigation"
-            className="pointer-events-auto flex max-w-[calc(100vw-7.5rem)] flex-nowrap items-center gap-0.5 whitespace-nowrap rounded-full border border-(--color-border)/70 bg-(--color-surface-secondary)/82 p-1 text-(--color-text-primary) shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-md min-[380px]:gap-1 sm:max-w-[calc(100vw-5.5rem)]"
-          >
-            {desktopItems.map(({ key, label, href, Icon }) => {
-              const active = activeRouteKey === key;
-              return (
-                <Link
-                  key={key}
-                  href={href}
-                  transitionTypes={["slide-in"]}
-                  onClick={() => { closeSearch(); setAccountOpen(false); }}
-                  aria-label={label}
-                  aria-current={active ? "page" : undefined}
-                  title={label}
-                  className={`grid size-7 shrink-0 place-items-center rounded-full transition-colors min-[380px]:size-8 ${active ? "bg-(--color-brand-subtle) text-(--color-brand-hover)" : "text-(--color-text-secondary) hover:bg-(--color-surface-hover) hover:text-(--color-text-primary)"}`}
-                >
-                  <Icon aria-hidden="true" className="size-4" />
-                </Link>
-              );
-            })}
-
-            {searchSupported && <button
-              ref={mobileSearchButtonRef}
-              type="button"
-              onClick={() => searchOpen ? closeSearch() : openSearch()}
-              aria-label={searchOpen ? "Close search" : "Open search"}
-              aria-expanded={searchOpen}
-              title="Search"
-              className={`grid size-7 shrink-0 place-items-center rounded-full transition-colors min-[380px]:size-8 ${searchOpen ? "bg-(--color-brand-subtle) text-(--color-brand-hover)" : "text-(--color-text-secondary) hover:bg-(--color-surface-hover) hover:text-(--color-text-primary)"}`}
-            >
-              {searchOpen ? <X aria-hidden="true" className="size-4" /> : <Search aria-hidden="true" className="size-4" />}
-            </button>}
-
-            <Link
-              href="/cart"
-              transitionTypes={["slide-in"]}
-              onClick={() => { closeSearch(); setAccountOpen(false); }}
-              aria-label={cartCount > 0 ? `Cart, ${cartCount} items` : "Cart"}
-              aria-current={activeRouteKey === "cart" ? "page" : undefined}
-              title="Cart"
-              className={`relative grid size-7 shrink-0 place-items-center rounded-full transition-colors min-[380px]:size-8 ${activeRouteKey === "cart" ? "bg-(--color-brand-subtle) text-(--color-brand-hover)" : "text-(--color-text-secondary) hover:bg-(--color-surface-hover) hover:text-(--color-text-primary)"}`}
-            >
-              <ShoppingBag aria-hidden="true" className="size-4" />
-              {cartCount > 0 && <span className="absolute -right-0.5 -top-0.5 grid min-w-3.5 place-items-center rounded-full bg-(--color-brand) px-1 text-[8px] font-semibold leading-3 text-white">{cartCount > 99 ? "99+" : cartCount}</span>}
-            </Link>
-
-            <AccountDropDownMenu
-              user={profile}
-              desktopMode
-              compactMode
-              expanded={accountOpen}
-              labelExpanded={false}
-              onExpandedChange={handleAccountOpenChange}
-            />
-          </nav>
-
-          {searchSupported && <div
-            ref={mobileSearchPanelRef}
-            aria-hidden={!searchOpen}
-            inert={!searchOpen}
-            className="pointer-events-none invisible absolute left-1/2 top-[calc(100%+10px)] z-50 w-[min(28rem,calc(100vw-1rem))] -translate-x-1/2 opacity-0"
-          >
-            <form
-              ref={mobileSearchSurfaceRef}
-              role="search"
-              onSubmit={(event) => { event.preventDefault(); selectSearchResult(searchText); }}
-              className="flex min-h-12 items-center gap-3 rounded-2xl border border-(--color-border)/70 bg-(--color-surface-secondary)/95 px-4 text-(--color-text-primary) shadow-xl backdrop-blur-xl focus-within:border-(--color-brand-hover)"
-            >
-              <Search aria-hidden="true" className="size-4 shrink-0 text-(--color-text-muted)" />
-              <input
-                ref={mobileSearchInputRef}
-                type="search"
-                value={searchText}
-                onChange={(event) => {
-                  setSearchText(event.target.value);
-                  setSearchResults([]);
-                  setSearchLoading(false);
-                }}
-                placeholder="Search sneakers and brands"
-                aria-label="Search sneakers"
-                tabIndex={searchOpen ? 0 : -1}
-                className="min-w-0 flex-1 bg-transparent py-3 text-sm outline-none placeholder:text-(--color-text-muted)"
-              />
-              {searchText && (
-                <button type="button" onClick={() => { setSearchText(""); setSearchResults([]); mobileSearchInputRef.current?.focus(); }} aria-label="Clear search" className="grid size-8 shrink-0 place-items-center rounded-full text-(--color-text-muted) hover:bg-(--color-surface-hover)">
-                  <X aria-hidden="true" className="size-4" />
-                </button>
-              )}
-            </form>
-            {(searchLoading || searchResults.length > 0 || searchText.trim().length >= 2) && (
-              <div className="mt-2 max-h-64 overflow-y-auto overscroll-contain rounded-2xl border border-(--color-border)/70 bg-(--color-surface-secondary) p-1.5 text-(--color-text-primary) shadow-xl">
-                {searchLoading ? <p className="px-3 py-3 text-sm text-(--color-text-muted)">Searching sneakers...</p> : searchResults.length > 0 ? searchResults.slice(0, 7).map((product) => (
-                  <button key={product.id} type="button" onClick={() => selectSearchResult(product.name)} className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-(--color-surface-hover)">
-                    <span className="min-w-0"><span className="block truncate text-sm font-medium">{product.name}</span><span className="mt-0.5 block truncate text-xs text-(--color-text-muted)">{product.brand} · {product.color}</span></span>
-                    <span className="shrink-0 text-xs text-(--color-text-secondary)">R {Number(product.price || 0).toLocaleString("en-ZA")}</span>
-                  </button>
-                )) : <p className="px-3 py-3 text-sm text-(--color-text-muted)">No matching sneakers found.</p>}
-              </div>
-            )}
-          </div>}
-        </div>
+        pathname !== "/" && isClient
+          ? createPortal(mobileDockContent, document.body)
+          : mobileDockContent
       )}
     </>
   );

@@ -31,6 +31,7 @@ export function AccountDropDownMenu({
   user,
   desktopMode = false,
   compactMode = false,
+  mobileAnchorBottom = false,
   expanded = false,
   labelExpanded = expanded,
   onExpandedChange,
@@ -65,6 +66,10 @@ export function AccountDropDownMenu({
     const popup = popupRef.current;
     if (!popup || !animationContextRef.current) return;
 
+    const popUpFromBottom = compactMode && mobileAnchorBottom;
+    const closedOffsetY = popUpFromBottom ? 8 : -6;
+    const origin = popUpFromBottom ? "bottom center" : compactMode ? "top right" : "top right";
+
     animationContextRef.current.add(() => {
       animationRef.current?.kill();
       gsap.killTweensOf(popup);
@@ -79,7 +84,7 @@ export function AccountDropDownMenu({
 
         animationRef.current = gsap.fromTo(
           popup,
-          { autoAlpha: 0, y: -6, scale: 0.96, transformOrigin: "top right" },
+          { autoAlpha: 0, y: closedOffsetY, scale: 0.96, transformOrigin: origin },
           { autoAlpha: 1, y: 0, scale: 1, duration: 0.24, ease: "power2.out", overwrite: "auto" },
         );
         return;
@@ -89,14 +94,14 @@ export function AccountDropDownMenu({
       // The menu stays mounted but inert until this callback runs.
       const finishClose = () => menuActionsRef.current?.unmount();
       if (reduceMotion) {
-        gsap.set(popup, { autoAlpha: 0, y: -6, scale: 0.96 });
+        gsap.set(popup, { autoAlpha: 0, y: closedOffsetY, scale: 0.96 });
         finishClose();
         return;
       }
 
       animationRef.current = gsap.to(popup, {
         autoAlpha: 0,
-        y: -6,
+        y: closedOffsetY,
         scale: 0.96,
         duration: 0.2,
         ease: "power2.in",
@@ -104,7 +109,7 @@ export function AccountDropDownMenu({
         onComplete: finishClose,
       });
     });
-  }, [expanded]);
+  }, [expanded, compactMode, mobileAnchorBottom]);
 
   return (
     <DropdownMenu
@@ -155,11 +160,18 @@ export function AccountDropDownMenu({
 
       <DropdownMenuContent
         ref={popupRef}
-        align="end"
+        align={compactMode ? "center" : "end"}
+        positionerClassName={
+          desktopMode && compactMode
+            ? mobileAnchorBottom
+              ? "max-lg:!fixed max-lg:!inset-x-auto max-lg:!top-auto max-lg:!bottom-20 max-lg:!left-1/2 max-lg:![transform:translate3d(-50%,0,0)] max-lg:!z-50"
+              : "max-lg:!fixed max-lg:!inset-x-auto max-lg:!bottom-auto max-lg:!top-16 max-lg:!right-3 max-lg:!left-auto max-lg:![transform:none] max-lg:!z-50"
+            : undefined
+        }
         sideOffset={desktopMode ? 8 : 4}
         inert={desktopMode ? !expanded : undefined}
         style={desktopMode ? { animation: "none" } : undefined}
-        className={`min-w-48 rounded-xl border border-white/10 bg-neutral-950 text-white shadow-2xl ${desktopMode ? "right-0" : ""}`}
+        className={`min-w-48 max-h-[calc(100dvh-7rem)] overflow-y-auto rounded-2xl border border-white/[0.08] bg-[#131318]/80 text-(--color-text-primary) shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-xl ${desktopMode ? "right-0" : ""}`}
       >
         <DropdownMenuItem className="rounded-lg py-2.5 hover:bg-white/10">
           <UserIcon className="text-violet-300" />

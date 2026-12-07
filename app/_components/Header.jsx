@@ -2,10 +2,9 @@
 import { usePathname } from "next/navigation";
 import Logo from "./Logo";
 import Navigation from "./Navigation";
-import Searchbar from "./Searchbar";
 import Image from "next/image";
 import Link from "next/link";
-import { KickflowDarkModeIcon, KickflowDarkModeLogo } from "../_lib/helper";
+import { KickflowDarkModeLogo } from "../_lib/helper";
 
 const Header = function ({
   className = "",
@@ -20,21 +19,35 @@ const Header = function ({
 
   if (pathName === "/shop") {
     return (
-      <header className={`relative flex h-16 w-full min-w-0 shrink-0 items-center justify-between px-2 md:h-20 md:px-5 ${className}`}>
-        <Link href="/" aria-label="KickFlow home" className="relative z-40 grid size-11 shrink-0 place-items-center md:hidden">
+      <header
+        className={`relative z-30 flex h-16 w-full min-w-0 shrink-0 items-center justify-between px-4 lg:h-20 lg:px-5 ${className}`}
+      >
+        {/* Keep backdrop-filter on a background layer so fixed children inside Navigation still anchor to the viewport. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-(--color-background) shadow-[0_24px_32px_-8px_rgba(0,0,0,0.95)] backdrop-blur-xl after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-8 after:bg-gradient-to-b after:from-(--color-background)/90 after:via-(--color-background)/45 after:to-transparent after:content-[''] lg:hidden"
+        />
+
+        {/* Keep KickFlow clean and prominent at top-left on < lg without clipping */}
+        <Link
+          href="/"
+          aria-label="KickFlow home"
+          className="relative z-40 flex h-12 shrink-0 items-center lg:hidden"
+        >
           <Image
-            src={KickflowDarkModeIcon}
+            src={KickflowDarkModeLogo}
             alt="KickFlow"
-            width={48}
-            height={48}
+            width={600}
+            height={240}
             unoptimized
             priority
-            className="size-12 object-contain"
+            className="h-14 w-auto max-w-[46vw] object-contain sm:h-16 sm:max-w-none"
           />
         </Link>
 
         <Navigation mobileShop />
 
+        {/* Right-side filter drawer hamburger on < lg with matching translucent glass */}
         <button
           ref={mobileFilterButtonRef}
           type="button"
@@ -42,7 +55,7 @@ const Header = function ({
           aria-label={mobileFilterOpen ? "Close filters" : "Open filters"}
           aria-expanded={mobileFilterOpen}
           aria-controls="mobile-shop-filter-drawer"
-          className="relative z-[60] grid size-11 shrink-0 place-items-center rounded-full border border-(--color-border)/70 bg-(--color-surface-secondary)/75 text-(--color-text-primary) shadow-[0_12px_34px_-18px_var(--color-background)] backdrop-blur-md transition hover:bg-(--color-surface-hover) focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--color-brand) md:hidden"
+          className="relative z-[60] grid size-11 shrink-0 place-items-center rounded-full border border-white/[0.08] bg-[#131318]/80 text-(--color-text-primary) shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-xl transition hover:bg-(--color-surface-hover) focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--color-brand) lg:hidden"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5 overflow-visible">
             <line data-hamburger-line="topLine" ref={topLineRef} x1="5" y1="6" x2="19" y2="6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
@@ -56,23 +69,17 @@ const Header = function ({
 
   return (
     <header
-      className={`${pathName === "/" ? "pointer-events-none fixed inset-x-0 top-3 z-50 flex h-12 w-full items-center justify-between px-3 sm:top-4 sm:h-20 sm:px-8 lg:px-10" : "flex h-20 items-center justify-between md:px-5"} ${className}`}
+      className={`${pathName === "/" ? "pointer-events-none fixed inset-x-0 top-3 z-50 flex h-12 w-full items-center justify-between px-3 sm:top-4 sm:h-20 sm:px-8 lg:px-10" : "relative z-30 flex h-20 items-center justify-between px-3 md:px-5"} ${className}`}
     >
-      {pathName === "/" && <Link href="/" aria-label="KickFlow home" className="pointer-events-auto relative z-50 shrink-0"><Image src={KickflowDarkModeLogo} alt="KickFlow" width={600} height={240} unoptimized priority className="h-12 w-auto max-w-[30vw] object-contain sm:h-20 sm:max-w-none lg:h-28" /></Link>}
-      {pathName !== "/" && <Logo />}
       {pathName !== "/" && (
-        <>
-          <div className="mx-3 flex-1 md:hidden">
-            <Searchbar
-              useAutocomplete={true}
-              searchIconHover="hover:scale-105 transition-transform duration-200"
-              placeholder="Search..."
-              className="w-full p-1 bg-(--color-input-background) border-(color-input-border) border text-(--color-input-text) placeholder:text-(--color-input-placeholder) focus:ring-0 focus:outline-none rounded-sm"
-            />
-          </div>
-        </>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-(--color-background) shadow-[0_24px_32px_-8px_rgba(0,0,0,0.95)] backdrop-blur-xl after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-8 after:bg-gradient-to-b after:from-(--color-background)/90 after:via-(--color-background)/45 after:to-transparent after:content-['']"
+        />
       )}
-      <Navigation mobileShop={pathName === "/"} />
+      {pathName === "/" && <Link href="/" aria-label="KickFlow home" className="pointer-events-auto relative z-50 shrink-0"><Image src={KickflowDarkModeLogo} alt="KickFlow" width={600} height={240} unoptimized priority className="h-12 w-auto max-w-[30vw] object-contain sm:h-20 sm:max-w-none lg:h-28" /></Link>}
+      {pathName !== "/" && <div className="relative z-10"><Logo /></div>}
+      <Navigation mobileShop />
     </header>
   );
 };

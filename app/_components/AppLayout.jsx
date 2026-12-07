@@ -6,7 +6,7 @@ import Header from "./Header";
 import Main from "./Main";
 import Sidebar from "./Sidebar";
 import MobileFilterSummary from "./MobileFilterSummary";
-import { useIsMobile } from "../hooks/use-mobile";
+import { useIsBelowLg } from "../hooks/use-mobile";
 import {
   ResizablePanel,
   ResizablePanelGroup,
@@ -19,7 +19,7 @@ const SIDEBAR_TRANSITION_DURATION_MS = 360;
 
 const AppLayout = function ({ children }) {
   const pathName = usePathname();
-  const isMobile = useIsMobile();
+  const isMobile = useIsBelowLg();
   const sidebarPanelRef = usePanelRef();
   const sidebarAnimationTimeout = useRef(null);
   const isSidebarAnimatingRef = useRef(false);
@@ -207,7 +207,10 @@ const AppLayout = function ({ children }) {
     }, duration);
   };
 
-  const toggleMobileDrawer = () => setMobileDrawerOpen((open) => !open);
+  const toggleMobileDrawer = () => {
+    window.dispatchEvent(new Event("kickflow:close-edge-panel"));
+    setMobileDrawerOpen((open) => !open);
+  };
 
   useEffect(() => {
     const open = () => setMobileDrawerOpen(true);
@@ -228,13 +231,13 @@ const AppLayout = function ({ children }) {
             bottomLineRef={bottomLineRef}
             mobileFilterButtonRef={mobileFilterButtonRef}
           />
-          <Main id="shop-scroll-container" className="min-h-0 min-w-0 w-full max-w-full flex-1 overflow-y-auto custom-scrollbar bg-(--color-background) p-3">
+          <Main id="shop-scroll-container" className="min-h-0 min-w-0 w-full max-w-full flex-1 overflow-y-auto custom-scrollbar bg-(--color-background) p-3 pb-24">
             {children}
           </Main>
           <div
             ref={drawerRootRef}
             aria-hidden={!mobileDrawerOpen}
-            className={`fixed inset-0 z-50 md:hidden ${mobileDrawerOpen ? "pointer-events-auto" : "pointer-events-none"}`}
+            className={`fixed inset-0 z-[70] lg:hidden ${mobileDrawerOpen ? "pointer-events-auto" : "pointer-events-none"}`}
           >
             <button
               ref={drawerBackdropRef}
@@ -243,7 +246,7 @@ const AppLayout = function ({ children }) {
               aria-hidden="true"
               tabIndex={-1}
               onClick={() => setMobileDrawerOpen(false)}
-              className={`absolute inset-0 bg-(--color-background)/75 opacity-0 backdrop-blur-sm ${mobileDrawerOpen ? "pointer-events-auto" : "pointer-events-none"}`}
+              className={`absolute inset-0 z-[70] bg-(--color-background)/75 opacity-0 backdrop-blur-sm ${mobileDrawerOpen ? "pointer-events-auto" : "pointer-events-none"}`}
             />
             <div
               ref={drawerPanelRef}
@@ -252,7 +255,7 @@ const AppLayout = function ({ children }) {
               aria-modal="true"
               aria-label="Shop filters"
               inert={!mobileDrawerOpen}
-              className="absolute inset-x-0 bottom-0 h-[min(88dvh,760px)]"
+              className="absolute inset-x-0 bottom-0 z-[80] h-[min(88dvh,760px)]"
             >
               <Sidebar
                 mobileDrawer
@@ -303,7 +306,7 @@ const AppLayout = function ({ children }) {
           <ResizablePanel
             id="products-resizable-panel"
             data-transitioning={sidebarTransitioning ? "true" : undefined}
-            className={`flex min-w-0 flex-col min-h-0 ${pathName === "/shop" ? "max-md:!flex-1" : ""}`}
+            className={`flex min-w-0 flex-col min-h-0 ${pathName === "/shop" ? "max-lg:!flex-1" : ""}`}
           >
             <Header
               className="shrink-0"
