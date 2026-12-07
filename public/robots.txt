@@ -1,0 +1,11 @@
+
+User-agent: *
+Allow: /
+
+Disallow: /api/
+Disallow: /account/
+Disallow: /admin/
+Disallow: /checkout/
+Disallow: /wishlist/
+
+Sitemap: https://kickflow.uk/sitemap.xml

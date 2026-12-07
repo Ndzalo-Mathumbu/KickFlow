@@ -1,0 +1,38 @@
+
+{
+  "id": "/",
+  "name": "KickFlow - Discover. Buy. Sell. Sneakers.",
+  "short_name": "KickFlow",
+  "description": "Discover, buy and sell sneakers on KickFlow. Explore a marketplace connecting sneaker enthusiasts, buyers and independent sellers.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#000000",
+  "theme_color": "#7c3aed",
+  "lang": "en-ZA",
+  "categories": [
+    "shopping",
+    "lifestyle"
+  ],
+  "icons": [
+    {
+      "src":"https://d1kwz9lny18c3r.cloudfront.net/images/kickflowIcon_darkMode_official-removebg.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src":"https://d1kwz9lny18c3r.cloudfront.net/images/kickflowIcon_darkMode_official-removebg.png" ,
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src":"https://d1kwz9lny18c3r.cloudfront.net/images/kickflowIcon_darkMode_official-removebg.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
