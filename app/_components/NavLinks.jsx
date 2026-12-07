@@ -65,6 +65,7 @@ const NavLinks = function ({ mobileShop = false }) {
   const activeRouteKey = desktopItems.find((item) =>
     pathname === item.href || pathname.startsWith(`${item.href}/`),
   )?.key ?? (pathname === "/cart" || pathname.startsWith("/cart/") ? "cart" : null);
+  const searchSupported = pathname !== "/";
 
   // The pathname stays authoritative for active state; hover and focus reveal labels only.
   const isLabelVisible = useCallback((key) => {
@@ -263,7 +264,7 @@ const NavLinks = function ({ mobileShop = false }) {
         return;
       }
 
-      if (event.key === "/" && !searchOpen && !isEditableTarget(event.target)) {
+      if (searchSupported && event.key === "/" && !searchOpen && !isEditableTarget(event.target)) {
         event.preventDefault();
         openSearch();
       }
@@ -271,7 +272,7 @@ const NavLinks = function ({ mobileShop = false }) {
 
     document.addEventListener("keydown", handleKeyboard);
     return () => document.removeEventListener("keydown", handleKeyboard);
-  }, [searchOpen, closeSearch, openSearch]);
+  }, [searchOpen, closeSearch, openSearch, searchSupported]);
 
   useEffect(() => {
     const closeOnOutsideClick = (event) => {
@@ -302,8 +303,8 @@ const NavLinks = function ({ mobileShop = false }) {
 
   return (
     <>
-      <div className="fixed left-1/2 top-4 z-40 hidden -translate-x-1/2 md:block">
-        <div ref={rootRef} className="relative isolate">
+      <div className="pointer-events-none fixed inset-x-0 top-4 z-40 hidden -translate-x-0 md:flex md:justify-center">
+        <div ref={rootRef} className="pointer-events-auto relative isolate">
           {/* The floating pill stays out of page flow; only its labels grow during selection. */}
           {/* Keep the navbar and sidebar on the same global glass surface token. */}
           <nav
@@ -333,7 +334,7 @@ const NavLinks = function ({ mobileShop = false }) {
               );
             })}
 
-            {otherDesktopItems.map(({ key, label, href, Icon }) => {
+            {otherDesktopItems.filter(({ key }) => key !== "search" || searchSupported).map(({ key, label, href, Icon }) => {
               const active = key === "search" ? searchOpen : activeRouteKey === key;
               const expanded = isLabelVisible(key);
               const IconComponent = key === "search" && searchOpen ? X : Icon;
@@ -460,11 +461,11 @@ const NavLinks = function ({ mobileShop = false }) {
       {mobileShop && (
         <div
           ref={mobileNavRef}
-          className="absolute left-1/2 top-1/2 z-30 -translate-x-1/2 -translate-y-1/2 md:hidden"
+          className="pointer-events-none absolute left-1/2 top-1/2 z-30 -translate-x-1/2 -translate-y-1/2 md:hidden"
         >
           <nav
             aria-label="Shop navigation"
-            className="flex max-w-[calc(100vw-5.5rem)] items-center gap-0.5 rounded-full border border-(--color-border)/70 bg-(--color-surface-secondary)/82 p-1 text-(--color-text-primary) shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-md min-[380px]:gap-1"
+            className="pointer-events-auto flex max-w-[calc(100vw-5.5rem)] items-center gap-0.5 rounded-full border border-(--color-border)/70 bg-(--color-surface-secondary)/82 p-1 text-(--color-text-primary) shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-md min-[380px]:gap-1"
           >
             {desktopItems.map(({ key, label, href, Icon }) => {
               const active = activeRouteKey === key;
@@ -484,7 +485,7 @@ const NavLinks = function ({ mobileShop = false }) {
               );
             })}
 
-            <button
+            {searchSupported && <button
               ref={mobileSearchButtonRef}
               type="button"
               onClick={() => searchOpen ? closeSearch() : openSearch()}
@@ -494,7 +495,7 @@ const NavLinks = function ({ mobileShop = false }) {
               className={`grid size-7 shrink-0 place-items-center rounded-full transition-colors min-[380px]:size-8 ${searchOpen ? "bg-(--color-brand-subtle) text-(--color-brand-hover)" : "text-(--color-text-secondary) hover:bg-(--color-surface-hover) hover:text-(--color-text-primary)"}`}
             >
               {searchOpen ? <X aria-hidden="true" className="size-4" /> : <Search aria-hidden="true" className="size-4" />}
-            </button>
+            </button>}
 
             <Link
               href="/cart"
@@ -519,7 +520,7 @@ const NavLinks = function ({ mobileShop = false }) {
             />
           </nav>
 
-          <div
+          {searchSupported && <div
             ref={mobileSearchPanelRef}
             aria-hidden={!searchOpen}
             inert={!searchOpen}
@@ -562,7 +563,7 @@ const NavLinks = function ({ mobileShop = false }) {
                 )) : <p className="px-3 py-3 text-sm text-(--color-text-muted)">No matching sneakers found.</p>}
               </div>
             )}
-          </div>
+          </div>}
         </div>
       )}
     </>

@@ -14,7 +14,7 @@ export default function MobileFilterSummary({ onOpenFilters }) {
   };
 
   return (
-    <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-(--color-border)/70 bg-(--color-background) px-3 py-2 text-sm md:hidden">
+    <div className="hidden">
       <button
         type="button"
         onClick={onOpenFilters}

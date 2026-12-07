@@ -209,9 +209,11 @@ const AppLayout = function ({ children }) {
 
   const toggleMobileDrawer = () => setMobileDrawerOpen((open) => !open);
 
-  if (pathName === "/") {
-    return children;
-  }
+  useEffect(() => {
+    const open = () => setMobileDrawerOpen(true);
+    window.addEventListener("kickflow:open-shop-filters", open);
+    return () => window.removeEventListener("kickflow:open-shop-filters", open);
+  }, []);
 
   if (pathName === "/shop" && isMobile) {
     return (
@@ -226,7 +228,6 @@ const AppLayout = function ({ children }) {
             bottomLineRef={bottomLineRef}
             mobileFilterButtonRef={mobileFilterButtonRef}
           />
-          <MobileFilterSummary onOpenFilters={() => setMobileDrawerOpen(true)} />
           <Main id="shop-scroll-container" className="min-h-0 min-w-0 w-full max-w-full flex-1 overflow-y-auto custom-scrollbar bg-(--color-background) p-3">
             {children}
           </Main>
@@ -242,7 +243,7 @@ const AppLayout = function ({ children }) {
               aria-hidden="true"
               tabIndex={-1}
               onClick={() => setMobileDrawerOpen(false)}
-              className="absolute inset-0 bg-(--color-background)/75 opacity-0 backdrop-blur-sm"
+              className={`absolute inset-0 bg-(--color-background)/75 opacity-0 backdrop-blur-sm ${mobileDrawerOpen ? "pointer-events-auto" : "pointer-events-none"}`}
             />
             <div
               ref={drawerPanelRef}
@@ -278,11 +279,11 @@ const AppLayout = function ({ children }) {
             maxSize={SIDEBAR_EXPANDED_PANEL_WIDTH}
             groupResizeBehavior="preserve-pixel-size"
             id="sidebar-resizable-panel"
-            className={pathName === "/shop" ? "hidden md:block" : ""}
+            className={pathName === "/shop" ? "hidden lg:block" : "hidden"}
             data-transitioning={sidebarTransitioning ? "true" : undefined}
             onResize={handleSidebarResize}
           >
-            {!(pathName === "/shop" && isMobile) && (
+            {pathName === "/shop" && !isMobile && (
               <Sidebar
                 isCollapsed={sidebarCollapsed}
                 isTransitioning={sidebarTransitioning}
@@ -304,9 +305,6 @@ const AppLayout = function ({ children }) {
               bottomLineRef={bottomLineRef}
               mobileFilterButtonRef={mobileFilterButtonRef}
             />
-            {pathName === "/shop" && isMobile && (
-              <MobileFilterSummary onOpenFilters={() => setMobileDrawerOpen(true)} />
-            )}
             <Main id={pathName === "/shop" ? "shop-scroll-container" : undefined} className={`flex-1 overflow-y-auto custom-scrollbar bg-(--color-background) ${pathName === "/shop" ? "p-3 md:p-5" : "p-5"}`}>
               {children}
             </Main>

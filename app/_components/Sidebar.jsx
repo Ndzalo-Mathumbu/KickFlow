@@ -184,6 +184,13 @@ const Sidebar = function ({ className = "", isCollapsed = false, isTransitioning
     ...(priceRange[0] > minPrice || priceRange[1] < maxPrice ? [{ label: `R ${priceRange[0].toLocaleString("en-ZA")}–${priceRange[1].toLocaleString("en-ZA")}`, remove: () => updatePriceRange([minPrice, maxPrice]) }] : []),
   ];
 
+  useEffect(() => {
+    if (!mobileDrawer) return;
+    window.dispatchEvent(new CustomEvent("kickflow:shop-filter-state", {
+      detail: { filters: activeFilters.map(({ label }) => label), remove: activeFilters.map(({ remove }) => remove), count: activeFilters.length },
+    }));
+  }, [mobileDrawer, selectedBrand, selectedCategory, selectedColour, selectedSize, selectedAvailability, selectedSale, priceRange, minPrice, maxPrice]);
+
   const singleOpenSections = ["Colour", "Size", "Price", "Availability", "Sale"];
   const handleAccordionChange = (nextValue) => {
     const openSingleSections = nextValue.filter((value) => singleOpenSections.includes(value));
