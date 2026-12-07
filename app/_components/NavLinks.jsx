@@ -137,23 +137,25 @@ const NavLinks = function ({ mobileShop = false }) {
       }
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       animation = gsap.to(dock, {
-        yPercent: visible ? 0 : 140,
+        y: visible ? 0 : 110,
         autoAlpha: visible ? 1 : 0,
         duration: reducedMotion ? 0 : 0.24,
         ease: "power2.out",
         overwrite: "auto",
       });
     };
-    gsap.set(dock, { yPercent: 0, autoAlpha: 1, pointerEvents: "auto" });
+    gsap.set(dock, { y: 0, autoAlpha: 1, pointerEvents: "auto" });
 
     const onScroll = (event) => {
       const target = event.currentTarget;
       const currentY = target === window ? window.scrollY : target.scrollTop;
       const delta = currentY - lastY;
-      const popupOpen = accountOpen || document.documentElement.dataset.edgePanelOpen === "true";
-      if (popupOpen || currentY <= 10) {
+      const popupOpen = accountOpen ||
+        document.documentElement.dataset.edgePanelOpen === "true" ||
+        document.documentElement.dataset.shopDrawerOpen === "true";
+      if (popupOpen || currentY <= 12) {
         setDockVisible(true);
-      } else if (delta > 6) {
+      } else if (delta > 6 && currentY > 40) {
         setDockVisible(false);
       } else if (delta < -6) {
         setDockVisible(true);

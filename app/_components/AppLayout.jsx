@@ -49,6 +49,11 @@ const AppLayout = function ({ children }) {
 
   useEffect(() => () => clearTimeout(sidebarAnimationTimeout.current), []);
 
+  useEffect(() => {
+    document.documentElement.dataset.shopDrawerOpen = String(mobileDrawerOpen);
+    return () => { delete document.documentElement.dataset.shopDrawerOpen; };
+  }, [mobileDrawerOpen]);
+
   useLayoutEffect(() => {
     const context = gsap.context(() => {});
     drawerAnimationContextRef.current = context;
