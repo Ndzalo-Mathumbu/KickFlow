@@ -5,7 +5,7 @@ import Navigation from "./Navigation";
 import Searchbar from "./Searchbar";
 import Image from "next/image";
 import Link from "next/link";
-import { KickflowDarkModeIcon } from "../_lib/helper";
+import { KickflowDarkModeIcon, KickflowDarkModeLogo } from "../_lib/helper";
 
 const Header = function ({
   className = "",
@@ -56,10 +56,10 @@ const Header = function ({
 
   return (
     <header
-      className={`flex h-20 items-center justify-between md:px-5 ${className}`}
+      className={`${pathName === "/" ? "pointer-events-none fixed inset-x-0 top-3 z-50 flex h-12 w-full items-center justify-between px-3 sm:top-4 sm:h-20 sm:px-8 lg:px-10" : "flex h-20 items-center justify-between md:px-5"} ${className}`}
     >
-      {pathName !== "/" || <Logo />}
-      {/* <Logo /> */}
+      {pathName === "/" && <Link href="/" aria-label="KickFlow home" className="pointer-events-auto relative z-50 shrink-0"><Image src={KickflowDarkModeLogo} alt="KickFlow" width={600} height={240} unoptimized priority className="h-12 w-auto max-w-[30vw] object-contain sm:h-20 sm:max-w-none lg:h-28" /></Link>}
+      {pathName !== "/" && <Logo />}
       {pathName !== "/" && (
         <>
           <div className="mx-3 flex-1 md:hidden">
@@ -72,7 +72,7 @@ const Header = function ({
           </div>
         </>
       )}
-      <Navigation />
+      <Navigation mobileShop={pathName === "/"} />
     </header>
   );
 };

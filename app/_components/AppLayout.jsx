@@ -266,6 +266,15 @@ const AppLayout = function ({ children }) {
     );
   }
 
+  if (pathName === "/") {
+    return (
+      <div className="min-h-dvh w-full min-w-0">
+        <Header />
+        <Main className="h-dvh w-full min-w-0 overflow-hidden bg-transparent p-0">{children}</Main>
+      </div>
+    );
+  }
+
   return (
     <div className="grid h-dvh ">
       {/* Sidebar uses useSearchParams(), which needs Suspense during prerendering. */}
@@ -305,7 +314,7 @@ const AppLayout = function ({ children }) {
               bottomLineRef={bottomLineRef}
               mobileFilterButtonRef={mobileFilterButtonRef}
             />
-            <Main id={pathName === "/shop" ? "shop-scroll-container" : undefined} className={`flex-1 overflow-y-auto custom-scrollbar bg-(--color-background) ${pathName === "/shop" ? "p-3 md:p-5" : "p-5"}`}>
+            <Main id={pathName === "/shop" ? "shop-scroll-container" : undefined} className={`flex-1 overflow-y-auto custom-scrollbar ${pathName === "/" ? "bg-transparent p-0" : `bg-(--color-background) ${pathName === "/shop" ? "p-3 md:p-5" : "p-5"}`}`}>
               {children}
             </Main>
           </ResizablePanel>

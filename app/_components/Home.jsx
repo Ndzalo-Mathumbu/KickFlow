@@ -1,6 +1,5 @@
 "use client";
 import { useRouter } from "next/navigation";
-import Header from "./Header";
 import { Button } from "./UI/button";
 import Image from "next/image";
 import {
@@ -32,37 +31,36 @@ const Home = function () {
   }, []);
   return (
     <>
-      <section className="relative ">
+      <section className="relative h-[76dvh] w-full overflow-hidden bg-black">
         <video
-          className="w-full md:h-[90vh] h-[45vh] object-cover"
+          className="absolute inset-0 h-full w-full object-cover"
           src={process.env.NEXT_PUBLIC_KICKFLOW_HERO_VIDEO}
           autoPlay
           muted
           loop
         ></video>
-        <div className="inset-0 absolute bg-linear-to-b from-black/50  from-60% to-black">
-          <Header />
-          <div className="flex-col items-center my-50 pl-8">
-            {" "}
-            <p className="text-2xl">STEP INTO SOMETHING DIFFERENT.</p>
-            <p className="text-xl my-5">Discover your next pair.</p>
+        <div className="absolute inset-0 z-10 bg-linear-to-b from-black/50 from-60% to-black/80">
+          <div className="pointer-events-none absolute inset-0 bg-linear-to-b from-transparent via-transparent to-black" />
+          <div className="absolute bottom-8 left-6 z-20 w-[min(42rem,calc(100%-3rem))] sm:bottom-12 sm:left-10 lg:bottom-16 lg:left-14">
+            <p className="max-w-2xl text-2xl font-semibold leading-tight sm:text-4xl lg:text-5xl">STEP INTO SOMETHING DIFFERENT.</p>
+            <p className="my-3 text-base sm:my-5 sm:text-xl">Discover your next pair.</p>
             <Button
               onClick={() => router.push("/shop")}
-              className="w-45 mt-5 bg-white text-black rounded-xs hover:bg-white hover:text-black hover:scale-102 text-[17px] font-semibold cursor-pointer"
+              className="mt-2 w-45 cursor-pointer rounded-xs bg-white text-[17px] font-semibold text-black hover:scale-102 hover:bg-white hover:text-black"
             >
               SHOP NOW
             </Button>
           </div>
         </div>
       </section>
-      <section className="flex mt-2 overflow-hidden">
+      <section className="flex h-[24dvh] max-w-full items-center overflow-hidden bg-black">
         <div
           ref={logostrackRef}
           onMouseEnter={() => animationPauseRef.current?.pause()}
           onMouseLeave={() => animationPauseRef.current?.resume()}
-          className="h-40 flex"
+          className="flex h-full items-center"
         >
-          <div className="relative w-64 h-40 shrink-0 flex items-center justify-center">
+          <div className="relative h-20 w-36 shrink-0 sm:h-28 sm:w-48 lg:h-36 lg:w-64 flex items-center justify-center">
             <Image
               src={ConverseLogoWhite}
               fill
@@ -71,7 +69,7 @@ const Home = function () {
               alt="converseLogo"
             />
           </div>
-          <div className="relative w-64 shrink-0 h-40 flex items-center justify-center">
+          <div className="relative h-20 w-36 shrink-0 sm:h-28 sm:w-48 lg:h-36 lg:w-64 flex items-center justify-center">
             <Image
               src={PumaLogoWhite}
               fill
@@ -80,7 +78,7 @@ const Home = function () {
               alt="pumaLogo"
             />
           </div>
-          <div className="relative w-64 shrink-0 h-40 flex items-center justify-center">
+          <div className="relative h-20 w-36 shrink-0 sm:h-28 sm:w-48 lg:h-36 lg:w-64 flex items-center justify-center">
             <Image
               src={NikeLogoWhite}
               fill
@@ -89,7 +87,7 @@ const Home = function () {
               alt="nikeLogo"
             />
           </div>
-          <div className="relative w-64 shrink-0 h-40 flex items-center justify-center">
+          <div className="relative h-20 w-36 shrink-0 sm:h-28 sm:w-48 lg:h-36 lg:w-64 flex items-center justify-center">
             <Image
               src={NewBLogoWhite}
               fill
@@ -98,7 +96,7 @@ const Home = function () {
               alt="newBalanceLogo"
             />
           </div>
-          <div className="relative w-64 shrink-0 h-40 flex items-center justify-center">
+          <div className="relative h-20 w-36 shrink-0 sm:h-28 sm:w-48 lg:h-36 lg:w-64 flex items-center justify-center">
             <Image
               src={AdidasLogoWhite}
               fill
@@ -108,7 +106,7 @@ const Home = function () {
             />
           </div>
 
-          <div className="relative  w-64 shrink-0 h-40 flex items-center justify-center">
+          <div className="relative h-20 w-36 shrink-0 sm:h-28 sm:w-48 lg:h-36 lg:w-64 flex items-center justify-center">
             <Image
               src={ConverseLogoWhite}
               fill
@@ -117,7 +115,7 @@ const Home = function () {
               alt="converseLogo"
             />
           </div>
-          <div className="relative w-64 shrink-0 h-40 flex items-center justify-center">
+          <div className="relative h-20 w-36 shrink-0 sm:h-28 sm:w-48 lg:h-36 lg:w-64 flex items-center justify-center">
             <Image
               src={PumaLogoWhite}
               fill
@@ -126,7 +124,7 @@ const Home = function () {
               alt="pumaLogo"
             />
           </div>
-          <div className="relative w-64 shrink-0 h-40 flex items-center justify-center">
+          <div className="relative h-20 w-36 shrink-0 sm:h-28 sm:w-48 lg:h-36 lg:w-64 flex items-center justify-center">
             <Image
               src={NikeLogoWhite}
               fill
@@ -135,7 +133,7 @@ const Home = function () {
               alt="nikeLogo"
             />
           </div>
-          <div className="relative w-64 shrink-0 h-40 flex items-center justify-center">
+          <div className="relative h-20 w-36 shrink-0 sm:h-28 sm:w-48 lg:h-36 lg:w-64 flex items-center justify-center">
             <Image
               src={NewBLogoWhite}
               fill
@@ -144,7 +142,7 @@ const Home = function () {
               alt="newBalanceLogo"
             />
           </div>
-          <div className="relative w-64 shrink-0 h-40 flex items-center justify-center">
+          <div className="relative h-20 w-36 shrink-0 sm:h-28 sm:w-48 lg:h-36 lg:w-64 flex items-center justify-center">
             <Image
               src={AdidasLogoWhite}
               fill

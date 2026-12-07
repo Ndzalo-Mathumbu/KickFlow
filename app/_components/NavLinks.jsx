@@ -303,7 +303,7 @@ const NavLinks = function ({ mobileShop = false }) {
 
   return (
     <>
-      <div className="pointer-events-none fixed inset-x-0 top-4 z-40 hidden -translate-x-0 md:flex md:justify-center">
+      <div className={`pointer-events-none z-40 ${pathname === "/" ? "relative inset-auto top-auto left-auto hidden translate-x-0 md:flex" : "fixed inset-x-0 top-4 hidden -translate-x-0 md:flex md:justify-center"}`}>
         <div ref={rootRef} className="pointer-events-auto relative isolate">
           {/* The floating pill stays out of page flow; only its labels grow during selection. */}
           {/* Keep the navbar and sidebar on the same global glass surface token. */}
@@ -461,11 +461,11 @@ const NavLinks = function ({ mobileShop = false }) {
       {mobileShop && (
         <div
           ref={mobileNavRef}
-          className="pointer-events-none absolute left-1/2 top-1/2 z-30 -translate-x-1/2 -translate-y-1/2 md:hidden"
+          className={`pointer-events-none ${pathname === "/" ? "relative inset-auto block translate-x-0 translate-y-0" : "absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"} z-30 md:hidden`}
         >
           <nav
             aria-label="Shop navigation"
-            className="pointer-events-auto flex max-w-[calc(100vw-5.5rem)] items-center gap-0.5 rounded-full border border-(--color-border)/70 bg-(--color-surface-secondary)/82 p-1 text-(--color-text-primary) shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-md min-[380px]:gap-1"
+            className="pointer-events-auto flex max-w-[calc(100vw-7.5rem)] flex-nowrap items-center gap-0.5 whitespace-nowrap rounded-full border border-(--color-border)/70 bg-(--color-surface-secondary)/82 p-1 text-(--color-text-primary) shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-md min-[380px]:gap-1 sm:max-w-[calc(100vw-5.5rem)]"
           >
             {desktopItems.map(({ key, label, href, Icon }) => {
               const active = activeRouteKey === key;
