@@ -285,6 +285,32 @@ const AppLayout = function ({ children }) {
     );
   }
 
+  if (pathName.startsWith("/shop/")) {
+    return (
+      <div className="relative h-dvh min-w-0 overflow-hidden">
+        <Suspense fallback={null}>
+          <Header />
+          <Main className="h-full min-h-0 min-w-0 overflow-y-auto custom-scrollbar bg-(--color-background) p-5">
+            {children}
+          </Main>
+        </Suspense>
+      </div>
+    );
+  }
+
+  if (pathName !== "/shop") {
+    return (
+      <div className="flex h-dvh min-w-0 flex-col overflow-hidden">
+        <Suspense fallback={null}>
+          <Header className="shrink-0" />
+          <Main className="min-h-0 min-w-0 flex-1 overflow-y-auto custom-scrollbar bg-(--color-background) p-5">
+            {children}
+          </Main>
+        </Suspense>
+      </div>
+    );
+  }
+
   return (
     <div className="grid h-dvh ">
       {/* Sidebar uses useSearchParams(), which needs Suspense during prerendering. */}

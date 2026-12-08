@@ -25,7 +25,7 @@ import { useRouter } from "next/navigation";
 
 /** SneakerCard: image slider, hover zoom, GSAP badges/bookmark, countdown. */
 export default function SneakerCard({
-  sneaker, product, onAddToCart, onBookmarkToggle, priority = false, className,
+  sneaker, product, onAddToCart, onBookmarkToggle, priority = false, className, showAddToCart = true,
 }) {
   const router = useRouter()
   const item = sneaker ?? product;
@@ -238,7 +238,7 @@ console.log('pressed')
               </span>
             ) : null}
           </div>
-          <Button type="button" disabled={outOfStock || cartStatus !== "idle"} onClick={(e)=>{e.stopPropagation();handleAddToCart();}} aria-busy={cartStatus === "adding"}
+          {showAddToCart && <Button type="button" disabled={outOfStock || cartStatus !== "idle"} onClick={(e)=>{e.stopPropagation();handleAddToCart();}} aria-busy={cartStatus === "adding"}
             className={cn("h-10 w-full cursor-pointer rounded-lg text-sm font-semibold tracking-wide transition-all duration-200 sm:h-11",
               cartStatus==="added" ? "bg-(--color-success) text-white hover:bg-(--color-success) disabled:opacity-100"
               : outOfStock ? "bg-(--color-surface-card) text-(--color-text-disabled) hover:bg-(--color-surface-card)"
@@ -248,7 +248,7 @@ console.log('pressed')
               : cartStatus==="adding" ? <><Loader2 className="size-4 animate-spin" /><span>Adding...</span></>
               : cartStatus==="added" ? <><Check className="size-4" /><span>Added to Cart</span></>
               : <><ShoppingBag className="size-4" /><span>Add to Cart</span></>}
-          </Button>
+          </Button>}
         </div>
       </div>
       </div>

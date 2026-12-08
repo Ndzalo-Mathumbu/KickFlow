@@ -13,6 +13,7 @@ const BookmarkSneaker = function ({
   sneakerID,
   sneakerWishlist,
   fillBookmarkicon,
+  iconOnly = false,
 }) {
   const [Bookmark, SetBookmark] = useState(Boolean(sneakerWishlist));
   const [prev, setPrev] = useState(sneakerWishlist);
@@ -27,6 +28,7 @@ const BookmarkSneaker = function ({
   }
 
   useEffect(() => {
+    if (iconOnly) return undefined;
     const labelEl = labelRef.current;
     const wrapperEl = wrapperRef.current;
     if (!labelEl || !wrapperEl) return;
@@ -57,7 +59,7 @@ const BookmarkSneaker = function ({
       wrapperEl.removeEventListener("mouseleave", collapse);
       if (tweenRef.current) tweenRef.current.kill();
     };
-  }, [Bookmark]);
+  }, [Bookmark, iconOnly]);
 
   const handleBookmark = async function () {
     if (isPending || sneakerID == null) return;
@@ -95,11 +97,11 @@ const BookmarkSneaker = function ({
         }
       }}
     >
-      <span ref={labelRef}
+      {!iconOnly && <span ref={labelRef}
         style={{ whiteSpace: "nowrap", display: "inline-block" }}
         className="text-[10px] font-semibold tracking-wide text-neutral-100"
         aria-hidden="true"
-      >{labelText}</span>
+      >{labelText}</span>}
       <BookmarkIcn
         aria-hidden="true"
         className={className}

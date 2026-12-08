@@ -49,7 +49,7 @@ const subscribeNoop = () => () => {};
 const getClientTrue = () => true;
 const getClientFalse = () => false;
 
-const NavLinks = function ({ mobileShop = false }) {
+const NavLinks = function ({ mobileShop = false, headerRow = false, productDetail = false }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const activeShopFilterCount = countActiveShopFilters(searchParams);
@@ -397,7 +397,7 @@ const NavLinks = function ({ mobileShop = false }) {
       <div ref={mobileDockControlsRef} className="flex items-center gap-3">
       <nav
         aria-label="Shop navigation"
-        className="pointer-events-auto flex flex-nowrap items-center gap-0.5 whitespace-nowrap rounded-full border border-white/[0.08] bg-[#131318]/80 p-1 text-(--color-text-primary) shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-xl min-[380px]:gap-1"
+        className={`pointer-events-auto flex flex-nowrap items-center gap-0.5 whitespace-nowrap rounded-full border ${productDetail ? "border-white/10 bg-[#131318]/75" : "border-white/[0.08] bg-[#131318]/80"} p-1 text-(--color-text-primary) shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-xl min-[380px]:gap-1`}
       >
         {desktopItems.map(({ key, label, href, Icon }) => {
           const active = activeRouteKey === key;
@@ -529,13 +529,13 @@ const NavLinks = function ({ mobileShop = false }) {
 
   return (
     <>
-      <div className={`pointer-events-none z-40 ${pathname === "/" ? "relative inset-auto top-auto left-auto hidden translate-x-0 lg:flex" : "fixed inset-x-0 top-4 hidden -translate-x-0 lg:flex lg:justify-center"}`}>
+      <div className={`pointer-events-none z-40 ${pathname === "/" ? "relative inset-auto top-auto left-auto hidden translate-x-0 lg:flex" : headerRow ? "absolute inset-x-0 top-0 hidden h-full min-w-0 items-center justify-center lg:flex" : "fixed inset-x-0 top-4 hidden -translate-x-0 lg:flex lg:justify-center"}`}>
         <div ref={rootRef} className="pointer-events-auto relative isolate">
           {/* The floating pill stays out of page flow; only its labels grow during selection. */}
           {/* Keep the navbar and sidebar on the same global glass surface token. */}
           <nav
             aria-label="Main navigation"
-            className="relative z-20 flex w-max max-w-[calc(100vw-2rem)] items-center gap-1 rounded-full border border-white/[0.08] bg-[#131318]/80 p-2 text-sm text-white shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-xl"
+            className={`relative z-20 flex w-max max-w-[calc(100vw-2rem)] items-center gap-1 rounded-full border ${productDetail ? "border-white/10 bg-[#131318]/75" : "border-white/[0.08] bg-[#131318]/80"} p-2 text-sm text-white shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-xl`}
           >
             {desktopItems.map(({ key, label, href, Icon }) => {
               const active = activeRouteKey === key;

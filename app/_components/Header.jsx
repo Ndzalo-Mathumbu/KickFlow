@@ -1,6 +1,5 @@
 "use client";
 import { usePathname } from "next/navigation";
-import Logo from "./Logo";
 import Navigation from "./Navigation";
 import Image from "next/image";
 import Link from "next/link";
@@ -16,6 +15,8 @@ const Header = function ({
   mobileFilterButtonRef,
 }) {
   const pathName = usePathname();
+  const alignDesktopNavigation = pathName !== "/" && pathName !== "/shop";
+  const isProductDetail = pathName.startsWith("/shop/");
 
   if (pathName === "/shop") {
     return (
@@ -69,17 +70,19 @@ const Header = function ({
 
   return (
     <header
-      className={`${pathName === "/" ? "pointer-events-none fixed inset-x-0 top-3 z-50 flex h-12 w-full items-center justify-between px-3 sm:top-4 sm:h-20 sm:px-8 lg:px-10" : "relative z-30 flex h-20 items-center justify-between px-3 md:px-5"} ${className}`}
+      className={`${pathName === "/" ? "pointer-events-none fixed inset-x-0 top-3 z-50 flex h-12 w-full items-center justify-between px-3 sm:top-4 sm:h-20 sm:px-8 lg:px-10" : isProductDetail ? "pointer-events-none absolute inset-x-0 top-0 z-30 flex h-20 w-full items-center justify-between px-3 md:px-5" : "relative z-30 flex h-20 items-center justify-between px-3 md:px-5"} ${className}`}
     >
-      {pathName !== "/" && (
+      {pathName !== "/" && !isProductDetail && (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-(--color-background) shadow-[0_24px_32px_-8px_rgba(0,0,0,0.95)] backdrop-blur-xl after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-8 after:bg-gradient-to-b after:from-(--color-background)/90 after:via-(--color-background)/45 after:to-transparent after:content-['']"
         />
       )}
       {pathName === "/" && <Link href="/" aria-label="KickFlow home" className="pointer-events-auto relative z-50 shrink-0"><Image src={KickflowDarkModeLogo} alt="KickFlow" width={600} height={240} unoptimized priority className="h-12 w-auto max-w-[30vw] object-contain sm:h-20 sm:max-w-none lg:h-28" /></Link>}
-      {pathName !== "/" && <div className="relative z-10"><Logo /></div>}
-      <Navigation mobileShop />
+      {pathName !== "/" && <Link href="/" aria-label="KickFlow home" className={`relative z-10 flex h-full shrink-0 items-center ${isProductDetail ? "pointer-events-auto" : ""}`}>
+        <Image src={KickflowDarkModeLogo} alt="KickFlow" width={600} height={240} unoptimized priority className="h-14 w-auto max-w-[42vw] object-contain sm:h-16 sm:max-w-none lg:h-[4.5rem]" />
+      </Link>}
+      <Navigation mobileShop headerRow={alignDesktopNavigation} productDetail={isProductDetail} />
     </header>
   );
 };
