@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addToCart } from "@/app/_lib/actions";
 import {
   formatZarPrice,
+  getSneakerAccentColor,
   getSaleBadgeConfig,
   getSaleExpiryTimestamp,
   getSneakerPricing,
@@ -104,9 +105,11 @@ export default function SneakerCard({
   const isLowStock = !outOfStock && typeof item.numRemaining === "number" && item.numRemaining > 0 && item.numRemaining <= 5;
   const showCountdownBar = saleExpiryMs !== null && (!isPromoExpired || expiredLive);
   const unoptimized = shouldUnoptimizeImage(currentImageSrc);
+  const cardAccentColor = getSneakerAccentColor(item.color);
 
   return (
     <article data-slot="sneaker-card" data-product-id={item.id}
+      style={{ "--card-accent-color": cardAccentColor }}
       className={cn("group relative flex h-full flex-col gap-1.5 transition-all duration-300 ease-out hover:-translate-y-0.5 hover:shadow-[0_14px_34px_-14px_rgba(0,0,0,0.45)]", className)}
     >
       {/* Media stage — overflow-hidden clips the zoom so it never bleeds to neighbours */}
@@ -175,7 +178,12 @@ export default function SneakerCard({
             {images.map((_, i) => (
               <button key={i} type="button" aria-label={`Image ${i+1}`}
                 onClick={(e) => { e.stopPropagation(); setSlideIndex(i); }}
-                className={cn("size-1.5 rounded-full transition-all duration-200", i===slideIndex ? "bg-white scale-125" : "bg-white/50 hover:bg-white/75")} />
+                aria-current={i === slideIndex ? "true" : undefined}
+                className={cn("size-1.5 rounded-full border transition-all duration-200", i===slideIndex ? "scale-125" : "hover:scale-110")}
+                style={{
+                  backgroundColor: `color-mix(in srgb, var(--card-accent-color) ${i === slideIndex ? "82%" : "30%"}, transparent)`,
+                  borderColor: `color-mix(in srgb, var(--card-accent-color) 76%, transparent)`,
+                }} />
             ))}
           </div>
         </>) : null}
@@ -190,27 +198,22 @@ export default function SneakerCard({
       {showCountdownBar ? (
         <SaleCountdown key={saleExpiryMs} expiresAt={saleExpiryMs} onExpire={handlePromoExpire} showExpiredState={expiredLive} />
       ) : null}
-      <div className="flex flex-1 flex-col gap-3 p-4 sm:p-5">
-        <div className="flex items-center justify-between gap-2 text-[11px]">
-          <span className="truncate font-semibold uppercase text-(--color-text-muted)">{item.brand||"KickFlow"}</span>
+      <div className="flex flex-1 flex-col gap-2.5 p-4 sm:p-5">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px]">
+          <span className="min-w-0 flex-1 truncate font-semibold uppercase text-(--color-text-muted)">{item.brand||"KickFlow"}</span>
           {isLowStock ? (
-            <span className="shrink-0 font-medium text-(--color-warning)">Only {item.numRemaining} left</span>
+            <span className="inline-flex shrink-0 items-center rounded-full border border-(--color-warning)/30 bg-(--color-warning)/10 px-2 py-1 text-[10px] font-semibold leading-none text-(--color-warning)">Only {item.numRemaining} left</span>
           ) : item.category ? (
             <span className="shrink-0 text-(--color-text-disabled)">{item.category}</span>
           ) : null}
         </div>
-        <div className="space-y-1.5">
-          <h3 title={item.name} className="line-clamp-2 min-h-[2.65rem] text-base font-semibold leading-snug tracking-tight text-(--color-text-primary) sm:text-[17px]">
-            {item.name}
-          </h3>
-          {item.description ? (
-            <p className="line-clamp-2 min-h-[2.5rem] text-xs leading-relaxed text-(--color-text-muted) sm:text-[13px]">{item.description}</p>
-          ) : null}
-        </div>
+        <h3 title={item.name} className="line-clamp-2 min-h-[2.75rem] break-words text-base font-bold leading-snug tracking-tight text-(--color-text-primary) sm:text-lg">
+          {item.name}
+        </h3>
         <div className="mt-auto flex flex-col gap-3 border-t border-(--color-border)/70 pt-3.5">
           <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
             <div className="flex flex-wrap items-baseline gap-2">
-              <span data-slot="current-price" className="text-lg font-bold tracking-tight text-(--color-text-primary) tabular-nums sm:text-xl">
+              <span data-slot="current-price" className={cn("text-[15px] font-semibold tracking-tight tabular-nums sm:text-base", pricing.isOnSale ? "text-(--color-brand)" : "text-(--color-text-secondary)")}>
                 {formatZarPrice(pricing.discountedPrice)}
               </span>
               {pricing.isOnSale ? (

@@ -4,6 +4,33 @@ const CONFIGURED_IMAGE_HOSTS = new Set([
   "timberland.co.za",
 ]);
 
+const SNEAKER_ACCENT_COLORS = [
+  { color: "#ef4444", words: ["red", "crimson", "burgundy", "wine", "maroon"] },
+  { color: "#f97316", words: ["orange", "clay", "rust", "copper"] },
+  { color: "#eab308", words: ["yellow", "gold", "mustard"] },
+  { color: "#22c55e", words: ["green", "olive", "khaki"] },
+  { color: "#3b82f6", words: ["blue", "navy", "teal"] },
+  { color: "#a855f7", words: ["purple", "violet", "lilac"] },
+  { color: "#ec4899", words: ["pink", "rose", "fuchsia"] },
+  { color: "#a16207", words: ["brown", "tan", "beige", "taupe"] },
+  { color: "#d4a017", words: ["cream", "ivory"] },
+  { color: "#94a3b8", words: ["white", "black", "grey", "gray", "silver"] },
+];
+
+/** Resolve a product colour name to a safe accent for its image pagination. */
+export function getSneakerAccentColor(color) {
+  const colorWords = String(color ?? "")
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(Boolean);
+
+  return (
+    SNEAKER_ACCENT_COLORS.find(({ words }) =>
+      words.some((word) => colorWords.includes(word)),
+    )?.color ?? "var(--color-brand)"
+  );
+}
+
 export const SALE_BADGE_VARIANTS = {
   "BIGGEST SALE": {
     tier: 1,
