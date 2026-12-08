@@ -21,11 +21,19 @@ import SaleCountdown from "./SaleCountdown";
 import { Button } from "./UI/button";
 import { Skeleton } from "./UI/skeleton";
 
+import { useRouter } from "next/navigation";
+
 /** SneakerCard: image slider, hover zoom, GSAP badges/bookmark, countdown. */
 export default function SneakerCard({
   sneaker, product, onAddToCart, onBookmarkToggle, priority = false, className,
 }) {
+  const router = useRouter()
   const item = sneaker ?? product;
+  
+const handleItemURL = function(){
+
+console.log('pressed')
+}
 
   // All valid image URLs for this product.
   // item.image can be a string (single) or string[] (multiple).
@@ -113,7 +121,8 @@ export default function SneakerCard({
       className={cn("group relative flex h-full flex-col gap-1.5 transition-all duration-300 ease-out hover:-translate-y-0.5 hover:shadow-[0_14px_34px_-14px_rgba(0,0,0,0.45)]", className)}
     >
       {/* Media stage — overflow-hidden clips the zoom so it never bleeds to neighbours */}
-      <div className="relative aspect-[4/3] w-full shrink-0 overflow-hidden rounded-xl bg-[#f4f4f6] shadow-[0_8px_22px_-16px_rgba(0,0,0,0.45)]"
+      <div onClick={()=>router.push(`/shop/${item.id}-${item.name.toLowerCase().replace(' ',"-")}`)
+}  className="relative aspect-[4/3] w-full shrink-0 overflow-hidden rounded-xl bg-[#f4f4f6] shadow-[0_8px_22px_-16px_rgba(0,0,0,0.45)]"
         onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,rgba(255,255,255,0.65)_0%,rgba(228,228,233,0.55)_100%)]" />
 
@@ -194,7 +203,8 @@ export default function SneakerCard({
       </div>
 
       {/* The information panel is a separate surface; the parent gap exposes the page background. */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-(--color-border) bg-(--color-surface-secondary) shadow-[0_8px_22px_-18px_rgba(0,0,0,0.5)]">
+      <div onClick={()=>router.push(`/shop/${item.id}-${item.name.toLowerCase().replace(' ',"-")}`)
+}  className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-(--color-border) bg-(--color-surface-secondary) shadow-[0_8px_22px_-18px_rgba(0,0,0,0.5)]">
       {showCountdownBar ? (
         <SaleCountdown key={saleExpiryMs} expiresAt={saleExpiryMs} onExpire={handlePromoExpire} showExpiredState={expiredLive} />
       ) : null}
@@ -228,7 +238,7 @@ export default function SneakerCard({
               </span>
             ) : null}
           </div>
-          <Button type="button" disabled={outOfStock || cartStatus !== "idle"} onClick={handleAddToCart} aria-busy={cartStatus === "adding"}
+          <Button type="button" disabled={outOfStock || cartStatus !== "idle"} onClick={(e)=>{e.stopPropagation();handleAddToCart();}} aria-busy={cartStatus === "adding"}
             className={cn("h-10 w-full cursor-pointer rounded-lg text-sm font-semibold tracking-wide transition-all duration-200 sm:h-11",
               cartStatus==="added" ? "bg-(--color-success) text-white hover:bg-(--color-success) disabled:opacity-100"
               : outOfStock ? "bg-(--color-surface-card) text-(--color-text-disabled) hover:bg-(--color-surface-card)"
