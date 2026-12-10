@@ -32,18 +32,16 @@ const BADGE_ICONS = {
  *     interfere with an animation in progress on card B.
  */
 export default function SaleBadge({ config, className }) {
-  if (!config?.label) return null;
-
-  const Icon = BADGE_ICONS[config.icon] ?? Tag;
-  const isTopTier = config.tier === 1;
+  const label = config?.label;
 
   // Refs to the DOM nodes we animate
   const labelRef = useRef(null);
   const tweenRef = useRef(null); // stores the active GSAP tween so we can reverse it
 
   useEffect(() => {
+    if (!label) return undefined;
     const labelEl = labelRef.current;
-    if (!labelEl) return;
+    if (!labelEl) return undefined;
 
     // Measure the natural width of the label text before we collapse it.
     // We read scrollWidth here (before hiding) so GSAP knows the target value.
@@ -53,7 +51,7 @@ export default function SaleBadge({ config, className }) {
     gsap.set(labelEl, { width: 0, opacity: 0, marginLeft: 0, overflow: "hidden" });
 
     const badgeEl = labelEl.closest("[data-slot='sale-badge']");
-    if (!badgeEl) return;
+    if (!badgeEl) return undefined;
 
     const expand = () => {
       // Kill any in-progress tween before starting a new one to prevent jank
@@ -89,7 +87,12 @@ export default function SaleBadge({ config, className }) {
       badgeEl.removeEventListener("mouseleave", collapse);
       if (tweenRef.current) tweenRef.current.kill();
     };
-  }, [config.label]); // re-initialise if the label text changes
+  }, [label]); // re-initialise if the label text changes
+
+  if (!label) return null;
+
+  const Icon = BADGE_ICONS[config.icon] ?? Tag;
+  const isTopTier = config.tier === 1;
 
   return (
     <span
@@ -97,7 +100,7 @@ export default function SaleBadge({ config, className }) {
       data-tier={config.tier}
       className={cn(
         // flex + items-center so the icon and the animated label sit on one baseline
-        "inline-flex items-center rounded-md border px-2.5 py-1 text-[10px] font-bold tracking-[0.09em] uppercase backdrop-blur-sm select-none cursor-default",
+        "inline-flex items-center rounded-lg border-0 px-2.5 py-1 text-[10px] font-bold tracking-[0.09em] uppercase backdrop-blur-sm select-none cursor-default",
         config.containerClass,
         className,
       )}

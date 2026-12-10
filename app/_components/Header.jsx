@@ -21,7 +21,7 @@ const Header = function ({
   if (pathName === "/shop") {
     return (
       <header
-        className={`relative z-30 flex h-16 w-full min-w-0 shrink-0 items-center justify-between px-4 lg:h-20 lg:px-5 ${className}`}
+        className={`relative z-50 flex h-16 w-full min-w-0 shrink-0 items-center justify-between px-4 lg:h-20 lg:px-5 ${className}`}
       >
         {/* Keep backdrop-filter on a background layer so fixed children inside Navigation still anchor to the viewport. */}
         <div
@@ -59,9 +59,42 @@ const Header = function ({
           className="relative z-[60] grid size-11 shrink-0 place-items-center rounded-full border border-white/[0.08] bg-[#131318]/80 text-(--color-text-primary) shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-xl transition hover:bg-(--color-surface-hover) focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--color-brand) lg:hidden"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5 overflow-visible">
-            <line data-hamburger-line="topLine" ref={topLineRef} x1="5" y1="6" x2="19" y2="6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-            <line data-hamburger-line="middleLine" ref={middleLineRef} x1="5" y1="12" x2="19" y2="12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-            <line data-hamburger-line="bottomLine" ref={bottomLineRef} x1="5" y1="18" x2="19" y2="18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            <line
+              data-hamburger-line="topLine"
+              ref={topLineRef}
+              x1="5"
+              y1="6"
+              x2="19"
+              y2="6"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              className={`origin-center [transform-box:fill-box] transition-transform duration-200 ease-out motion-reduce:transition-none ${mobileFilterOpen ? "translate-y-[6px] rotate-45" : ""}`}
+            />
+            <line
+              data-hamburger-line="middleLine"
+              ref={middleLineRef}
+              x1="5"
+              y1="12"
+              x2="19"
+              y2="12"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              className={`origin-center [transform-box:fill-box] transition-[transform,opacity] duration-150 ease-out motion-reduce:transition-none ${mobileFilterOpen ? "scale-x-0 opacity-0" : "scale-x-100 opacity-100"}`}
+            />
+            <line
+              data-hamburger-line="bottomLine"
+              ref={bottomLineRef}
+              x1="5"
+              y1="18"
+              x2="19"
+              y2="18"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              className={`origin-center [transform-box:fill-box] transition-transform duration-200 ease-out motion-reduce:transition-none ${mobileFilterOpen ? "-translate-y-[6px] -rotate-45" : ""}`}
+            />
           </svg>
         </button>
       </header>
@@ -70,7 +103,7 @@ const Header = function ({
 
   return (
     <header
-      className={`${pathName === "/" ? "pointer-events-none fixed inset-x-0 top-3 z-50 flex h-12 w-full items-center justify-between px-3 sm:top-4 sm:h-20 sm:px-8 lg:px-10" : isProductDetail ? "pointer-events-none absolute inset-x-0 top-0 z-30 flex h-20 w-full items-center justify-between px-3 md:px-5" : "relative z-30 flex h-20 items-center justify-between px-3 md:px-5"} ${className}`}
+      className={`${pathName === "/" ? "pointer-events-none fixed inset-x-0 top-3 z-50 flex h-12 w-full items-center justify-between px-3 sm:top-4 sm:h-20 sm:px-8 lg:px-10" : isProductDetail ? "pointer-events-none absolute inset-x-0 top-0 z-50 flex h-20 w-full items-center justify-between px-3 md:px-5" : "relative z-50 flex h-20 items-center justify-between px-3 md:px-5"} ${className}`}
     >
       {pathName !== "/" && !isProductDetail && (
         <div

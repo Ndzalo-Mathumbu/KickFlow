@@ -275,6 +275,22 @@ export const getProducts = async function (
   return listings.map(mapListingForMarketplace);
 };
 
+// Returns the live count of returned shoe units across non-rejected return requests.
+export const getReturnedUnitsCount = async function () {
+  const aggregate = await prisma.returnRequest.aggregate({
+    where: {
+      status: {
+        not: "REJECTED",
+      },
+    },
+    _sum: {
+      quantity: true,
+    },
+  });
+
+  return aggregate._sum.quantity ?? 0;
+};
+
 // Converts a listing's Decimal price and configured percentage sale into exact cents for cart and checkout calculations.
 function getListingUnitPrice(listing) {
   const baseCents = Math.round(Number(listing.price) * 100);

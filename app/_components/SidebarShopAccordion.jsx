@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Check, Search as SearchIcon } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "./UI/accordion";
 import { Slider } from "./UI/slider";
 
 const formatPrice = (value) => Number(value || 0).toLocaleString("en-ZA");
+const formatUkSize = (value) => `UK${String(value).trim().replace(/^uk\s*/i, "")}`;
 
 function SearchableOptions({ label, options, selected, onToggle }) {
   const [query, setQuery] = useState("");
@@ -66,7 +67,7 @@ function ColorOptions({ options, selected, onToggle }) {
   );
 }
 
-export default function SidebarShopAccordion({
+function SidebarShopAccordion({
   brands, colour, categories, size, priceRange, onPriceRange, minPrice, maxPrice,
   availability, selectedSale, selectedBrand, selectedCategory, selectedColour,
   selectedSize, selectedAvailability, setSelectedSale, setSelectedBrand,
@@ -91,7 +92,7 @@ export default function SidebarShopAccordion({
       </AccordionItem>
       <AccordionItem value="Size" className="border-(--color-border)">
         <AccordionTrigger className="py-5 text-[15px] text-(--color-text-primary)">Size</AccordionTrigger>
-        <AccordionContent className="grid max-h-[136px] grid-cols-2 auto-rows-[38px] gap-2 overflow-y-auto overscroll-contain pb-6 pr-1 custom-scrollbar">{size.map((value) => <button key={value} type="button" aria-pressed={selectedSize.includes(value)} onClick={() => toggle(selectedSize, setSelectedSize, value)} className={`rounded-lg border text-sm transition ${selectedSize.includes(value) ? "border-(--color-brand-hover) bg-(--color-brand-subtle) text-(--color-text-primary)" : "border-(--color-border) bg-(--color-background)/35 text-(--color-text-secondary) hover:bg-(--color-surface-hover)"}`}>{value}</button>)}</AccordionContent>
+        <AccordionContent className="grid max-h-[136px] grid-cols-2 auto-rows-[38px] gap-2 overflow-y-auto overscroll-contain pb-6 pr-1 custom-scrollbar">{size.map((value) => <button key={value} type="button" aria-pressed={selectedSize.includes(value)} onClick={() => toggle(selectedSize, setSelectedSize, value)} className={`rounded-lg border text-sm font-medium tabular-nums transition ${selectedSize.includes(value) ? "border-(--color-brand-hover) bg-(--color-brand-subtle) text-(--color-text-primary)" : "border-(--color-border) bg-(--color-background)/35 text-(--color-text-secondary) hover:bg-(--color-surface-hover)"}`}>{formatUkSize(value)}</button>)}</AccordionContent>
       </AccordionItem>
       <AccordionItem value="Price" className="border-(--color-border)">
         <AccordionTrigger className="py-5 text-[15px] text-(--color-text-primary)">Price</AccordionTrigger>
@@ -112,3 +113,5 @@ export default function SidebarShopAccordion({
     </Accordion>
   );
 }
+
+export default memo(SidebarShopAccordion);

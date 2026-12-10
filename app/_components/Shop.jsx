@@ -77,19 +77,19 @@ import {
 } from "./UI/dropdown-menu";
 import { Skeleton } from "./UI/skeleton";
 import SneakerCard from "./SneakerCard";
-import { useShopStore } from "../_lib/Stores/shop-store";
+import {
+  getShopPaginationRange,
+  parseShopPageNumber,
+  SHOP_PAGE_SIZE,
+  useShopStore,
+} from "../_lib/Stores/shop-store";
 import { getSneakerPricing } from "../_lib/sneaker-card-utils";
 import { countActiveShopFilters } from "../_lib/helper";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import gsap from "gsap";
 import { X } from "lucide-react";
 
-const PAGE_SIZE = 12;
-
-const parsePageNumber = (value) => {
-  const page = Number(value);
-  return Number.isSafeInteger(page) && page > 0 ? page : 1;
-};
+const PAGE_SIZE = SHOP_PAGE_SIZE;
 
 const getVisiblePageNumbers = (currentPage, totalPages) => {
   if (totalPages <= 5) {
@@ -107,11 +107,12 @@ const getVisiblePageNumbers = (currentPage, totalPages) => {
 };
 
 const Shop = function () {
+  const router = useRouter();
   const search = useSearchParams();
   const pathname = usePathname();
   const toolbarRef = useRef(null);
-  const pageFromUrl = parsePageNumber(search.get("page"));
   const pageParam = search.get("page");
+  const pageFromUrl = parseShopPageNumber(pageParam);
   const [activeSort, setActiveSort] = useState("featured");
   const [edgeOpen, setEdgeOpen] = useState(false);
   const [edgeFilters, setEdgeFilters] = useState({ filters: [], remove: [], count: 0 });
@@ -175,16 +176,16 @@ const Shop = function () {
 
       if (edgeOpen) {
         gsap.set(node, { pointerEvents: "auto" });
+      } else {
+        gsap.set(node, { pointerEvents: "none" });
       }
       edgeTweenRef.current = gsap.to(node, {
         xPercent: edgeOpen ? 0 : 115,
         autoAlpha: edgeOpen ? 1 : 0,
-        duration: edgeOpen ? 0.34 : 0.24,
-        ease: edgeOpen ? "power3.out" : "power3.in",
+        duration: edgeOpen ? 0.3 : 0.18,
+        ease: edgeOpen ? "power3.out" : "power2.out",
+        force3D: true,
         overwrite: "auto",
-        onComplete: () => {
-          if (!edgeOpen) gsap.set(node, { pointerEvents: "none" });
-        },
       });
     });
   }, [edgeOpen]);
@@ -230,15 +231,12 @@ const Shop = function () {
   }, [activeSort, filteredSneakers]);
 
   // Sorting and filtering happen before these client-side page calculations.
-  const totalCount = sortedSneakers.length;
-  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
-  const visiblePage = Math.min(pageFromUrl, totalPages);
+  const pagination = getShopPaginationRange(sortedSneakers.length, pageParam, PAGE_SIZE);
+  const { totalCount, totalPages, visiblePage, rangeLabel } = pagination;
   const paginatedProducts = sortedSneakers.slice(
     (visiblePage - 1) * PAGE_SIZE,
     visiblePage * PAGE_SIZE,
   );
-  const firstVisibleItem = totalCount === 0 ? 0 : (visiblePage - 1) * PAGE_SIZE + 1;
-  const lastVisibleItem = Math.min(visiblePage * PAGE_SIZE, totalCount);
   const visiblePages = getVisiblePageNumbers(visiblePage, totalPages);
 
   const updatePageUrl = useCallback((page, replace = false) => {
@@ -251,9 +249,9 @@ const Shop = function () {
     const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     if (nextUrl === currentUrl) return;
 
-    // Keep pagination bookmarkable and let browser back/forward restore the selected page.
-    window.history[replace ? "replaceState" : "pushState"](null, "", nextUrl);
-  }, [pathname]);
+    // Keep pagination bookmarkable via Next.js router so URL and useSearchParams stay in sync.
+    router[replace ? "replace" : "push"](nextUrl, { scroll: false });
+  }, [pathname, router]);
 
   useEffect(() => {
     // Keep an incoming page while products load, then clamp it to the filtered result count.
@@ -315,6 +313,10 @@ const Shop = function () {
         <button
           type="button"
           aria-label="Close shop controls"
+          onPointerDown={(event) => {
+            event.preventDefault();
+            setEdgeOpen(false);
+          }}
           onClick={() => setEdgeOpen(false)}
           className="fixed inset-0 z-40 bg-transparent lg:hidden"
         />
@@ -525,8 +527,8 @@ const Shop = function () {
           aria-label="Sneaker pagination"
           className="mt-8 flex flex-col items-center justify-between gap-3 rounded-2xl border border-(--color-border)/70 bg-(--color-surface-secondary)/72 px-4 py-3 text-(--color-text-secondary) shadow-[0_18px_55px_-24px_var(--color-background)] backdrop-blur-md sm:flex-row"
         >
-          <p aria-live="polite" className="text-xs sm:text-sm">
-            Showing {firstVisibleItem}–{lastVisibleItem} of {totalCount}
+          <p aria-live="polite" className="text-xs tabular-nums sm:text-sm">
+            Showing {rangeLabel}
           </p>
 
           <div className="flex max-w-full flex-wrap items-center justify-center gap-1.5">

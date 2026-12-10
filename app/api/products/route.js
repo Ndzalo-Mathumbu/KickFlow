@@ -7,8 +7,18 @@ import { authOptions } from "@/app/_lib/auth";
 export const GET = async function () {
   const session = await getServerSession(authOptions);
   const userID = Number(session?.user?.id);
-  const products = await getProducts([], [], [], [], undefined, undefined, [], "All", undefined,
-    Number.isSafeInteger(userID) ? userID : undefined);
+  const products = await getProducts(
+    [],
+    [],
+    [],
+    [],
+    undefined,
+    undefined,
+    [],
+    "All",
+    undefined,
+    Number.isSafeInteger(userID) ? userID : undefined,
+  );
 
   return NextResponse.json(products);
 };

@@ -33,5 +33,5 @@ export const KickflowDarkModeIcon =
 
 // Keep the shop toolbar and its mobile header summary in sync with the URL filters.
 export const countActiveShopFilters = (searchParams) =>
-  ["brand", "colour", "category", "size", "price", "stock", "sale", "min_price", "max_price"]
+  ["brand", "colour", "category", "size", "price", "stock", "sale", "min_price", "max_price", "search"]
     .reduce((count, key) => count + searchParams.getAll(key).length, 0);

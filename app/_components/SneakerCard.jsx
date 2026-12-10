@@ -7,6 +7,7 @@ import { addToCart } from "@/app/_lib/actions";
 import {
   formatZarPrice,
   getSneakerAccentColor,
+  getSneakerDotPalette,
   getSaleBadgeConfig,
   getSaleExpiryTimestamp,
   getSneakerPricing,
@@ -35,31 +36,76 @@ const handleItemURL = function(){
 console.log('pressed')
 }
 
-  // All valid image URLs for this product.
-  // item.image can be a string (single) or string[] (multiple).
-  const images = useMemo(() => {
+  // Pair each valid image URL with its matching colorway metadata so pagination dots reflect the slide's true colorway.
+  const slides = useMemo(() => {
     if (!item) return [];
-    if (Array.isArray(item.image))
-      return item.image.filter((s) => typeof s === "string" && s.trim().length > 0);
-    if (typeof item.image === "string" && item.image.trim().length > 0)
-      return [item.image.trim()];
-    return [];
+    const urls = Array.isArray(item.image)
+      ? item.image.filter((s) => typeof s === "string" && s.trim().length > 0)
+      : typeof item.image === "string" && item.image.trim().length > 0
+        ? [item.image.trim()]
+        : [];
+
+    const colorways = Array.isArray(item.colorways) ? item.colorways : [];
+    const fallbackColorway =
+      colorways.find((cw) => Array.isArray(cw.images) && cw.images.length > 0) ??
+      colorways[0] ??
+      null;
+
+    return urls.map((url) => {
+      const matchedColorway =
+        colorways.find(
+          (cw) => Array.isArray(cw.images) && cw.images.some((img) => img?.url === url),
+        ) ?? fallbackColorway;
+
+      const colorwayMeta = {
+        color: matchedColorway?.color ?? item.color,
+        name: matchedColorway?.name ?? "",
+        colorHex: matchedColorway?.colorHex ?? item.colorHex,
+      };
+
+      return {
+        url,
+        palette: getSneakerDotPalette(colorwayMeta),
+        accentColor: getSneakerAccentColor(
+          [colorwayMeta.color, colorwayMeta.name].filter(Boolean).join(" "),
+          colorwayMeta.colorHex,
+        ),
+      };
+    });
   }, [item]);
+
+  const images = useMemo(() => slides.map((slide) => slide.url), [slides]);
 
   const [slideIndex, setSlideIndex] = useState(0);
   const [prevItemId, setPrevItemId] = useState(item?.id);
   if (item?.id !== prevItemId) { setPrevItemId(item?.id); setSlideIndex(0); }
-  const currentImageSrc = images[slideIndex] ?? null;
+  const safeSlideIndex = images.length > 0 ? slideIndex % images.length : 0;
+  const currentImageSrc = images[safeSlideIndex] ?? null;
   const hasMultiple = images.length > 1;
 
-  const [loadedSlides, setLoadedSlides] = useState({});
-  const [errorSlides, setErrorSlides] = useState({});
-  const isCurrentLoaded = Boolean(loadedSlides[slideIndex]);
-  const hasCurrentError = Boolean(errorSlides[slideIndex]);
-  const [prevImages, setPrevImages] = useState(images);
-  if (images !== prevImages) {
-    setPrevImages(images); setLoadedSlides({}); setErrorSlides({});
+  // Key image load/error state by URL and compare by value (imagesKey) rather than array reference
+  // so parent re-fetches with identical URLs never wipe load state and hide already-loaded images.
+  const imagesKey = images.join("|");
+  const [loadedUrls, setLoadedUrls] = useState({});
+  const [errorUrls, setErrorUrls] = useState({});
+  const [prevImagesKey, setPrevImagesKey] = useState(imagesKey);
+  if (imagesKey !== prevImagesKey) {
+    setPrevImagesKey(imagesKey);
+    setSlideIndex(0);
   }
+  const isCurrentLoaded = Boolean(currentImageSrc && loadedUrls[currentImageSrc]);
+  const hasCurrentError = Boolean(currentImageSrc && errorUrls[currentImageSrc]);
+
+  const markImageLoaded = useCallback((url) => {
+    if (!url) return;
+    setLoadedUrls((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
+  }, []);
+
+  const handleImageRef = useCallback((node) => {
+    if (node && node.complete && node.naturalWidth > 0 && currentImageSrc) {
+      markImageLoaded(currentImageSrc);
+    }
+  }, [currentImageSrc, markImageLoaded]);
 
   // Touch swipe: record X on touchstart, compare on touchend.
   // >40px delta triggers prev/next. Keeps images isolated per card.
@@ -120,7 +166,8 @@ console.log('pressed')
   const isLowStock = !outOfStock && typeof item.numRemaining === "number" && item.numRemaining > 0 && item.numRemaining <= 5;
   const showCountdownBar = saleExpiryMs !== null && (!isPromoExpired || expiredLive);
   const unoptimized = shouldUnoptimizeImage(currentImageSrc);
-  const cardAccentColor = getSneakerAccentColor(item.color);
+  const activeSlide = slides[safeSlideIndex] ?? null;
+  const cardAccentColor = activeSlide?.accentColor ?? getSneakerAccentColor(item.color, item.colorHex);
 
   return (
     <article data-slot="sneaker-card" data-product-id={item.id}
@@ -141,7 +188,7 @@ console.log('pressed')
         ) : null}
 
         {/* Bookmark — icon only by default, wishlist label slides in on hover via GSAP */}
-        <div className="absolute top-3 right-3 z-10 flex items-center rounded-lg border border-white/15 bg-neutral-950/75 backdrop-blur-md transition-all duration-200 hover:border-(--color-brand)/60 hover:bg-neutral-950/90 px-2 py-1"
+        <div className="absolute top-3 right-3 z-10 flex items-center rounded-lg border-0 bg-neutral-950/75 backdrop-blur-md transition-all duration-200 hover:bg-neutral-950/88 px-2 py-1"
           onClick={(e) => e.stopPropagation()}>
           <BookmarkSneaker
             containerClassName="flex items-center justify-center cursor-pointer"
@@ -153,22 +200,49 @@ console.log('pressed')
           />
         </div>
 
+        {/* Countdown timer pill — bottom-left inside the sneaker image container */}
+        {showCountdownBar ? (
+          <div
+            className={cn(
+              "absolute left-3 z-[11] max-w-[calc(100%-1.5rem)]",
+              outOfStock ? "bottom-9" : "bottom-3",
+            )}
+          >
+            <SaleCountdown
+              key={saleExpiryMs}
+              expiresAt={saleExpiryMs}
+              onExpire={handlePromoExpire}
+              showExpiredState={expiredLive}
+            />
+          </div>
+        ) : null}
+
         {currentImageSrc && !isCurrentLoaded && !hasCurrentError ? (
           <Skeleton aria-label="Loading" className="absolute inset-0 z-[1] rounded-none bg-neutral-200/90" />
         ) : null}
 
         {currentImageSrc && !hasCurrentError ? (
-          <div className="relative h-full w-full p-2 sm:p-3">
-            <div className="relative h-full w-full">
-              <Image key={`${item.id}-${slideIndex}`} src={currentImageSrc}
-                alt={item.name ? `${item.name} view ${slideIndex + 1}` : "KickFlow sneaker"}
-                fill priority={priority && slideIndex === 0} unoptimized={unoptimized}
-                sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-                onLoad={() => setLoadedSlides((p) => ({ ...p, [slideIndex]: true }))}
-                onError={() => { setErrorSlides((p) => ({ ...p, [slideIndex]: true })); setLoadedSlides((p) => ({ ...p, [slideIndex]: true })); }}
-                className={cn("object-contain transition-all duration-500 ease-out group-hover:scale-[1.045]", isCurrentLoaded ? "opacity-100" : "opacity-0", outOfStock && "grayscale-[35%] opacity-75")}
-              />
-            </div>
+          <div className="relative h-full w-full">
+            <Image
+              key={`${item.id}-${safeSlideIndex}-${currentImageSrc}`}
+              ref={handleImageRef}
+              src={currentImageSrc}
+              alt={item.name ? `${item.name} view ${safeSlideIndex + 1}` : "KickFlow sneaker"}
+              fill
+              priority={priority && safeSlideIndex === 0}
+              unoptimized={unoptimized}
+              sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+              onLoad={() => markImageLoaded(currentImageSrc)}
+              onError={() => {
+                setErrorUrls((prev) => (prev[currentImageSrc] ? prev : { ...prev, [currentImageSrc]: true }));
+                markImageLoaded(currentImageSrc);
+              }}
+              className={cn(
+                "h-full w-full object-cover object-center transition-all duration-500 ease-out group-hover:scale-[1.045]",
+                isCurrentLoaded ? "opacity-100" : "opacity-0",
+                outOfStock && "grayscale-[35%] opacity-75",
+              )}
+            />
           </div>
         ) : (
           <div className="relative z-[2] flex h-full w-full flex-col items-center justify-center gap-2 px-4 text-center">
@@ -181,26 +255,38 @@ console.log('pressed')
 
         {hasMultiple ? (<>
           <button type="button" aria-label="Previous image"
-            onClick={(e) => { e.stopPropagation(); setSlideIndex((i) => (i-1+images.length)%images.length); }}
-            className="absolute left-1 top-1/2 z-10 -translate-y-1/2 flex size-7 items-center justify-center rounded-full bg-neutral-950/60 text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100 hover:bg-neutral-950/80">
-            <ChevronLeft className="size-4" strokeWidth={2.5} />
+            onClick={(e) => { e.stopPropagation(); setSlideIndex((i) => (i - 1 + images.length) % images.length); }}
+            className="absolute left-1.5 top-1/2 z-10 -translate-y-1/2 flex size-8 items-center justify-center rounded-full bg-transparent text-(--color-brand) opacity-0 transition-all duration-200 group-hover:opacity-100 hover:scale-110 hover:text-(--color-brand-hover) focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--color-brand)">
+            <ChevronLeft className="size-5 drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]" strokeWidth={2.75} />
           </button>
           <button type="button" aria-label="Next image"
-            onClick={(e) => { e.stopPropagation(); setSlideIndex((i) => (i+1)%images.length); }}
-            className="absolute right-1 top-1/2 z-10 -translate-y-1/2 flex size-7 items-center justify-center rounded-full bg-neutral-950/60 text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100 hover:bg-neutral-950/80">
-            <ChevronRight className="size-4" strokeWidth={2.5} />
+            onClick={(e) => { e.stopPropagation(); setSlideIndex((i) => (i + 1) % images.length); }}
+            className="absolute right-1.5 top-1/2 z-10 -translate-y-1/2 flex size-8 items-center justify-center rounded-full bg-transparent text-(--color-brand) opacity-0 transition-all duration-200 group-hover:opacity-100 hover:scale-110 hover:text-(--color-brand-hover) focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--color-brand)">
+            <ChevronRight className="size-5 drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]" strokeWidth={2.75} />
           </button>
-          <div className="absolute bottom-2 left-1/2 z-10 flex -translate-x-1/2 gap-1">
-            {images.map((_, i) => (
-              <button key={i} type="button" aria-label={`Image ${i+1}`}
-                onClick={(e) => { e.stopPropagation(); setSlideIndex(i); }}
-                aria-current={i === slideIndex ? "true" : undefined}
-                className={cn("size-1.5 rounded-full border transition-all duration-200", i===slideIndex ? "scale-125" : "hover:scale-110")}
-                style={{
-                  backgroundColor: `color-mix(in srgb, var(--card-accent-color) ${i === slideIndex ? "82%" : "30%"}, transparent)`,
-                  borderColor: `color-mix(in srgb, var(--card-accent-color) 76%, transparent)`,
-                }} />
-            ))}
+          <div className={cn("absolute left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/25 px-2 py-1 backdrop-blur-[2px]", outOfStock ? "bottom-8" : "bottom-3")}>
+            {slides.map((slide, i) => {
+              const isActive = i === safeSlideIndex;
+              // Use the active slide's colorway palette (or per-slide colorway when slides represent distinct variants)
+              const dotPalette = slide.palette;
+              return (
+                <button
+                  key={slide.url}
+                  type="button"
+                  aria-label={`Image ${i + 1}`}
+                  onClick={(e) => { e.stopPropagation(); setSlideIndex(i); }}
+                  aria-current={isActive ? "true" : undefined}
+                  className={cn(
+                    "size-1.5 rounded-full border transition-all duration-200",
+                    isActive ? "scale-125 shadow-[0_0_6px_rgba(0,0,0,0.35)]" : "opacity-85 hover:scale-110 hover:opacity-100",
+                  )}
+                  style={{
+                    backgroundColor: isActive ? dotPalette.activeBg : dotPalette.inactiveBg,
+                    borderColor: isActive ? dotPalette.activeBorder : dotPalette.inactiveBorder,
+                  }}
+                />
+              );
+            })}
           </div>
         </>) : null}
 
@@ -212,9 +298,6 @@ console.log('pressed')
       {/* The information panel is a separate surface; the parent gap exposes the page background. */}
       <div onClick={()=>router.push(`/shop/${item.id}-${item.name.toLowerCase().replace(' ',"-")}`)
 }  className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-(--color-border) bg-(--color-surface-secondary) shadow-[0_8px_22px_-18px_rgba(0,0,0,0.5)]">
-      {showCountdownBar ? (
-        <SaleCountdown key={saleExpiryMs} expiresAt={saleExpiryMs} onExpire={handlePromoExpire} showExpiredState={expiredLive} />
-      ) : null}
       <div className="flex flex-1 flex-col gap-2.5 p-4 sm:p-5">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px]">
           <span className="min-w-0 flex-1 truncate font-semibold uppercase text-(--color-text-muted)">{item.brand||"KickFlow"}</span>

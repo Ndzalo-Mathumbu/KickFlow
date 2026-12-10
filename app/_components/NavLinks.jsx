@@ -250,42 +250,51 @@ const NavLinks = function ({ mobileShop = false, headerRow = false, productDetai
     const activeSurface = isDesktopViewport ? searchSurfaceRef.current : mobileSearchSurfaceRef.current;
     const inactivePanel = isDesktopViewport ? mobileSearchPanelRef.current : searchPanelRef.current;
     if (inactivePanel) {
-      gsap.set(inactivePanel, { autoAlpha: 0, pointerEvents: "none" });
+      gsap.set(inactivePanel, { visibility: "hidden", opacity: 0, pointerEvents: "none" });
     }
-    if (!activePanel || !activeSurface || !animationContext.current) return;
+    if (!activePanel || !activeSurface) return undefined;
 
-    animationContext.current.add(() => {
-      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    searchTimelineRef.current?.kill();
+    gsap.killTweensOf(activeSurface);
+
+    if (reduceMotion) {
+      gsap.set(activePanel, {
+        visibility: searchOpen ? "visible" : "hidden",
+        opacity: searchOpen ? 1 : 0,
+        pointerEvents: searchOpen ? "auto" : "none",
+      });
+      gsap.set(activeSurface, {
+        y: 0,
+        scaleX: 1,
+        visibility: searchOpen ? "visible" : "hidden",
+        opacity: searchOpen ? 1 : 0,
+      });
+      return undefined;
+    }
+
+    if (searchOpen) {
+      gsap.set(activePanel, { visibility: "visible", opacity: 1, pointerEvents: "auto" });
+      // Animate the input surface, not its transparent positioning wrapper.
+      searchTimelineRef.current = gsap.timeline({ defaults: { overwrite: "auto" } })
+        .fromTo(
+          activeSurface,
+          { y: -18, scaleX: 0.94, opacity: 0, visibility: "visible", transformOrigin: "center top" },
+          { y: 0, scaleX: 0.94, opacity: 1, visibility: "visible", duration: 0.16, ease: "power2.out" },
+        )
+        .to(activeSurface, { scaleX: 1, duration: 0.18, ease: "power2.out" });
+    } else {
+      gsap.set(activePanel, { pointerEvents: "none" });
+      searchTimelineRef.current = gsap.timeline({
+        defaults: { overwrite: "auto" },
+        onComplete: () => gsap.set(activePanel, { visibility: "hidden", opacity: 0 }),
+      }).to(activeSurface, { y: -18, scaleX: 0.94, opacity: 0, duration: 0.16, ease: "power2.in" });
+    }
+
+    return () => {
       searchTimelineRef.current?.kill();
-      gsap.killTweensOf(activeSurface);
-
-      if (reduceMotion) {
-        gsap.set(activePanel, {
-          autoAlpha: searchOpen ? 1 : 0,
-          pointerEvents: searchOpen ? "auto" : "none",
-        });
-        gsap.set(activeSurface, { y: 0, scaleX: 1, autoAlpha: searchOpen ? 1 : 0 });
-        return;
-      }
-
-      if (searchOpen) {
-        gsap.set(activePanel, { autoAlpha: 1, pointerEvents: "auto" });
-        // Animate the input surface, not its transparent positioning wrapper.
-        searchTimelineRef.current = gsap.timeline({ defaults: { overwrite: "auto" } })
-          .fromTo(activeSurface,
-            { y: -22, scaleX: 0.94, autoAlpha: 0, transformOrigin: "center top" },
-            { y: 0, scaleX: 0.94, autoAlpha: 1, duration: 0.16, ease: "power2.out" },
-          )
-          .to(activeSurface, { scaleX: 1, duration: 0.18, ease: "power2.out" });
-      } else {
-        gsap.set(activePanel, { pointerEvents: "none" });
-        searchTimelineRef.current = gsap.timeline({
-          defaults: { overwrite: "auto" },
-          onComplete: () => gsap.set(activePanel, { autoAlpha: 0 }),
-        }).to(activeSurface, { y: -22, scaleX: 0.94, autoAlpha: 0, duration: 0.18, ease: "power2.in" });
-      }
-    });
-  }, [searchOpen, isDesktopViewport]);
+    };
+  }, [searchOpen, isDesktopViewport, isClient]);
 
   useEffect(() => {
     if (!searchOpen) return undefined;
@@ -478,8 +487,8 @@ const NavLinks = function ({ mobileShop = false, headerRow = false, productDetai
         <div
           ref={mobileSearchPanelRef}
           aria-hidden={!searchOpen}
-          inert={!searchOpen}
-          className={`fixed left-1/2 top-16 z-[110] w-[min(28rem,calc(100vw-1.5rem))] -translate-x-1/2 pt-2 sm:top-20 ${searchOpen ? "pointer-events-auto" : "pointer-events-none"} invisible opacity-0`}
+          inert={!searchOpen ? true : undefined}
+          className={`fixed left-1/2 top-16 z-[110] w-[min(28rem,calc(100vw-1.5rem))] -translate-x-1/2 pt-2 sm:top-20 ${searchOpen ? "pointer-events-auto visible opacity-100" : "pointer-events-none invisible opacity-0"}`}
         >
           <form
             ref={mobileSearchSurfaceRef}
@@ -529,7 +538,7 @@ const NavLinks = function ({ mobileShop = false, headerRow = false, productDetai
 
   return (
     <>
-      <div className={`pointer-events-none z-40 ${pathname === "/" ? "relative inset-auto top-auto left-auto hidden translate-x-0 lg:flex" : headerRow ? "absolute inset-x-0 top-0 hidden h-full min-w-0 items-center justify-center lg:flex" : "fixed inset-x-0 top-4 hidden -translate-x-0 lg:flex lg:justify-center"}`}>
+      <div className={`pointer-events-none z-50 ${pathname === "/" ? "relative inset-auto top-auto left-auto hidden translate-x-0 lg:flex" : headerRow ? "absolute inset-x-0 top-0 hidden h-full min-w-0 items-center justify-center lg:flex" : "fixed inset-x-0 top-4 hidden -translate-x-0 lg:flex lg:justify-center"}`}>
         <div ref={rootRef} className="pointer-events-auto relative isolate">
           {/* The floating pill stays out of page flow; only its labels grow during selection. */}
           {/* Keep the navbar and sidebar on the same global glass surface token. */}
@@ -628,8 +637,8 @@ const NavLinks = function ({ mobileShop = false, headerRow = false, productDetai
           <div
             ref={searchPanelRef}
             aria-hidden={!searchOpen}
-            inert={!searchOpen}
-            className="pointer-events-none invisible absolute left-1/2 top-[calc(100%+10px)] z-10 w-[min(30rem,calc(100vw-2rem))] -translate-x-1/2 opacity-0"
+            inert={!searchOpen ? true : undefined}
+            className={`absolute left-1/2 top-[calc(100%+10px)] z-50 w-[min(30rem,calc(100vw-2rem))] -translate-x-1/2 ${searchOpen ? "pointer-events-auto visible opacity-100" : "pointer-events-none invisible opacity-0"}`}
           >
             <form
               ref={searchSurfaceRef}

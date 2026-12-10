@@ -5,30 +5,164 @@ const CONFIGURED_IMAGE_HOSTS = new Set([
 ]);
 
 const SNEAKER_ACCENT_COLORS = [
-  { color: "#ef4444", words: ["red", "crimson", "burgundy", "wine", "maroon"] },
-  { color: "#f97316", words: ["orange", "clay", "rust", "copper"] },
-  { color: "#eab308", words: ["yellow", "gold", "mustard"] },
-  { color: "#22c55e", words: ["green", "olive", "khaki"] },
-  { color: "#3b82f6", words: ["blue", "navy", "teal"] },
-  { color: "#a855f7", words: ["purple", "violet", "lilac"] },
-  { color: "#ec4899", words: ["pink", "rose", "fuchsia"] },
-  { color: "#a16207", words: ["brown", "tan", "beige", "taupe"] },
-  { color: "#d4a017", words: ["cream", "ivory"] },
-  { color: "#94a3b8", words: ["white", "black", "grey", "gray", "silver"] },
+  { color: "#dc2626", words: ["red", "crimson", "burgundy", "wine", "maroon", "garnet", "scarlet", "enamel", "chicago", "bred"] },
+  { color: "#ea580c", words: ["orange", "clay", "rust", "copper", "coral", "syracuse", "blaze"] },
+  { color: "#eab308", words: ["yellow", "gold", "mustard", "maize", "taxi", "ochre"] },
+  { color: "#16a34a", words: ["green", "olive", "khaki", "pine", "forest", "emerald", "mint", "sage", "collegiate"] },
+  { color: "#2563eb", words: ["blue", "navy", "teal", "cobalt", "indigo", "royal", "unc", "polar", "halo", "obsidian", "slate"] },
+  { color: "#7c3aed", words: ["purple", "violet", "lilac", "lavender", "plum"] },
+  { color: "#ec4899", words: ["pink", "rose", "fuchsia", "blush", "magenta"] },
+  { color: "#92400e", words: ["brown", "tan", "palomino", "cacao", "mocha", "espresso", "chocolate", "chestnut", "wheat", "gum", "nubuck"] },
+  { color: "#e5dec9", words: ["cream", "ivory", "sail", "parchment", "egret", "oatmeal", "beige", "sand", "sanddrift", "bone", "chalk", "ecru", "taupe"] },
+  { color: "#f8fafc", words: ["white", "optical", "cloud", "summit"] },
+  { color: "#a1a1aa", words: ["grey", "gray", "silver", "fog", "granite", "pewter", "putty", "drizzle", "ash", "smoke", "stone", "shadow", "metallic"] },
+  { color: "#27272a", words: ["black", "charcoal", "onyx", "carbon", "core", "panda"] },
 ];
 
-/** Resolve a product colour name to a safe accent for its image pagination. */
-export function getSneakerAccentColor(color) {
+const NEUTRAL_LIGHT_WORDS = new Set([
+  "white", "optical", "cloud", "summit", "sail", "chalk", "egret", "cream", "ivory", "bone",
+]);
+
+const NEUTRAL_GREY_WORDS = new Set([
+  "grey", "gray", "silver", "fog", "granite", "pewter", "putty", "drizzle", "ash", "smoke", "stone", "shadow",
+]);
+
+const NEUTRAL_DARK_WORDS = new Set([
+  "black", "charcoal", "onyx", "carbon", "core", "panda",
+]);
+
+const HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+function parseHexToRgb(hex) {
+  if (!HEX_COLOR_RE.test(String(hex ?? "").trim())) return null;
+  const clean = hex.trim().slice(1);
+  const full = clean.length === 3
+    ? clean.split("").map((c) => c + c).join("")
+    : clean;
+  return {
+    r: parseInt(full.slice(0, 2), 16),
+    g: parseInt(full.slice(2, 4), 16),
+    b: parseInt(full.slice(4, 6), 16),
+  };
+}
+
+function getRelativeLuminance(rgb) {
+  if (!rgb) return 0.5;
+  return (0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b) / 255;
+}
+
+function getHexSaturation(rgb) {
+  if (!rgb) return 0;
+  const max = Math.max(rgb.r, rgb.g, rgb.b) / 255;
+  const min = Math.min(rgb.r, rgb.g, rgb.b) / 255;
+  return max === 0 ? 0 : (max - min) / max;
+}
+
+/** Resolve a product colour name to a safe accent for its image pagination (defaults to neutral silver, never static purple). */
+export function getSneakerAccentColor(color, colorHex) {
+  const normalizedHex = typeof colorHex === "string" ? colorHex.trim() : "";
+  const rgb = parseHexToRgb(normalizedHex);
   const colorWords = String(color ?? "")
     .toLowerCase()
     .split(/[^a-z]+/)
     .filter(Boolean);
 
-  return (
-    SNEAKER_ACCENT_COLORS.find(({ words }) =>
-      words.some((word) => colorWords.includes(word)),
-    )?.color ?? "var(--color-brand)"
+  // Use the real colorway hex when it carries a distinct chromatic hue.
+  if (rgb && getHexSaturation(rgb) >= 0.22) {
+    return normalizedHex;
+  }
+
+  // Prefer matching chromatic colorway words before neutrals.
+  const chromaticMatch = SNEAKER_ACCENT_COLORS.slice(0, 9).find(({ words }) =>
+    words.some((word) => colorWords.includes(word)),
   );
+  if (chromaticMatch) return chromaticMatch.color;
+
+  // For white/grey/black neutral sneakers, reflect their true neutral tone.
+  const hasLight = colorWords.some((word) => NEUTRAL_LIGHT_WORDS.has(word));
+  const hasGrey = colorWords.some((word) => NEUTRAL_GREY_WORDS.has(word));
+  const hasDark = colorWords.some((word) => NEUTRAL_DARK_WORDS.has(word));
+
+  if (hasLight && hasGrey) return "#e4e4e7";
+  if (hasLight && hasDark) return "#f4f4f5";
+  if (hasLight) return "#ffffff";
+  if (hasGrey) return rgb ? normalizedHex : "#a1a1aa";
+  if (hasDark) return "#3f3f46";
+
+  if (rgb) return normalizedHex;
+  return "#d4d4d8";
+}
+
+/**
+ * Builds active & inactive pagination dot styles that dynamically reflect a
+ * sneaker slide's colorway while preserving contrast over full-bleed photos.
+ */
+export function getSneakerDotPalette({ color, name, colorHex } = {}) {
+  const combinedLabel = [color, name].filter(Boolean).join(" ");
+  const colorWords = combinedLabel
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(Boolean);
+
+  const hasLight = colorWords.some((word) => NEUTRAL_LIGHT_WORDS.has(word));
+  const hasGrey = colorWords.some((word) => NEUTRAL_GREY_WORDS.has(word));
+  const hasDark = colorWords.some((word) => NEUTRAL_DARK_WORDS.has(word));
+  const primaryHex = getSneakerAccentColor(combinedLabel, colorHex);
+  const rgb = parseHexToRgb(primaryHex);
+  const luminance = getRelativeLuminance(rgb);
+  const saturation = getHexSaturation(rgb);
+
+  // Neutral white / grey / black colorways: use crisp white/grey-toned dots that clearly mirror the sneaker.
+  if (saturation < 0.2) {
+    if (hasLight && hasGrey) {
+      return {
+        activeBg: "#ffffff",
+        activeBorder: "#a1a1aa",
+        inactiveBg: "rgba(212, 212, 216, 0.58)",
+        inactiveBorder: "rgba(161, 161, 170, 0.72)",
+      };
+    }
+    if (hasLight && hasDark) {
+      return {
+        activeBg: "#f8fafc",
+        activeBorder: "#27272a",
+        inactiveBg: "rgba(161, 161, 170, 0.58)",
+        inactiveBorder: "rgba(39, 39, 42, 0.65)",
+      };
+    }
+    if (hasLight || luminance >= 0.8) {
+      return {
+        activeBg: "#ffffff",
+        activeBorder: "rgba(113, 113, 122, 0.75)",
+        inactiveBg: "rgba(228, 228, 231, 0.55)",
+        inactiveBorder: "rgba(161, 161, 170, 0.68)",
+      };
+    }
+    if (hasGrey || luminance >= 0.35) {
+      return {
+        activeBg: primaryHex,
+        activeBorder: "rgba(244, 244, 245, 0.85)",
+        inactiveBg: `color-mix(in srgb, ${primaryHex} 52%, transparent)`,
+        inactiveBorder: "rgba(228, 228, 231, 0.58)",
+      };
+    }
+    // Deep black / charcoal neutral sneakers
+    return {
+      activeBg: "#27272a",
+      activeBorder: "rgba(244, 244, 245, 0.88)",
+      inactiveBg: "rgba(63, 63, 70, 0.62)",
+      inactiveBorder: "rgba(212, 212, 216, 0.62)",
+    };
+  }
+
+  // Chromatic colorways: use the slide's actual colorway hue with a contrasting rim.
+  const rim = luminance < 0.32 ? "rgba(255, 255, 255, 0.75)" : `color-mix(in srgb, ${primaryHex} 88%, #000000 12%)`;
+  return {
+    activeBg: primaryHex,
+    activeBorder: rim,
+    inactiveBg: `color-mix(in srgb, ${primaryHex} 45%, rgba(255, 255, 255, 0.22))`,
+    inactiveBorder: `color-mix(in srgb, ${primaryHex} 72%, rgba(255, 255, 255, 0.35))`,
+  };
 }
 
 export const SALE_BADGE_VARIANTS = {
