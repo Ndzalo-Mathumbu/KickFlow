@@ -4,6 +4,7 @@ export const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
 console.log(!!process.env.STRIPE_SECRET_KEY);
 
+// Creates Stripe line items from server-calculated OrderItems snapshots and tags the session for verified webhook reconciliation.
 export const createCheckoutSession = async (
   orderID,
   orderUserID,
@@ -20,28 +21,28 @@ export const createCheckoutSession = async (
       price_data: {
         currency: "ZAR",
 
-        unit_amount: Number(item.product.price) * 100,
+      unit_amount: Math.round(Number(item.finalUnitPrice) * 100),
 
         product_data: {
-          name: item.product.name,
+          name: item.productName,
         },
       },
     })),
 
     metadata: {
-      orderID: Number(orderID),
-      userID: Number(orderUserID),
+      orderID: String(orderID),
+      userID: String(orderUserID),
     },
 
     payment_intent_data: {
       metadata: {
-        orderID: Number(orderID),
+        orderID: String(orderID),
       },
     },
 
     success_url: `${process.env.NEXT_PUBLIC_URL}/success`,
-    cancel_url: `${process.env.NEXT_PUBLIC_URL}/cancel`,
-  });
+    cancel_url: `${process.env.NEXT_PUBLIC_URL}/cancelled`,
+  }, { idempotencyKey: `kickflow-order-${orderID}` });
 
   return session;
 };

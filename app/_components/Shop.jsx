@@ -291,10 +291,11 @@ const Shop = function () {
   const handleHighToLowPrice = () => selectSort("price-desc");
   const handleBiggestDiscount = () => selectSort("discount");
 
+  // Updates the visible marketplace listing using its catalogue product ID after the user-scoped wishlist action succeeds.
   const handleBookmarkToggle = function (nextWishlist, sneakerID) {
     setSneakers(
       filteredSneakers.map((item) =>
-        item.id === sneakerID ? { ...item, wishlist: nextWishlist } : item,
+        (item.productId ?? item.id) === sneakerID ? { ...item, wishlist: nextWishlist } : item,
       ),
     );
   };

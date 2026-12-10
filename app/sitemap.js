@@ -11,6 +11,7 @@ const publicRoutes = [
   { path: "/new-arrivals", changeFrequency: "daily", priority: 0.7 },
 ];
 
+// Builds public routes and derives shop freshness from the current seller listing records.
 export default async function sitemap() {
   const entries = publicRoutes.map((route) => ({
     url: new URL(route.path, SITE_URL).toString(),
@@ -19,14 +20,15 @@ export default async function sitemap() {
   }));
 
   try {
-    const latestProduct = await prisma.product.findFirst({
+    const latestListing = await prisma.listing.findFirst({
+      where: { status: "ACTIVE", seller: { status: "ACTIVE" } },
       select: { updatedAt: true },
       orderBy: { updatedAt: "desc" },
     });
 
-    if (latestProduct?.updatedAt) {
+    if (latestListing?.updatedAt) {
       const shopEntry = entries.find((entry) => entry.url === `${SITE_URL}/shop`);
-      shopEntry.lastModified = latestProduct.updatedAt;
+      shopEntry.lastModified = latestListing.updatedAt;
     }
   } catch (error) {
     console.error("Unable to load products for sitemap:", error);

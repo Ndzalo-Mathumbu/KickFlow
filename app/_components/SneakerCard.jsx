@@ -94,12 +94,19 @@ console.log('pressed')
   const outOfStock = useMemo(() => isSneakerOutOfStock(item), [item]);
   const pricing = useMemo(() => getSneakerPricing(item, isPromoExpired), [item, isPromoExpired]);
   const saleBadgeConfig = useMemo(() => getSaleBadgeConfig(item, { isPromoExpired }), [item, isPromoExpired]);
+  // Sends the selected listing's available inventory record to the cart action, as required by the normalized cart schema.
   const handleAddToCart = async () => {
     if (!item || outOfStock || cartStatus !== "idle") return;
     setCartStatus("adding");
     try {
       if (onAddToCart) { await onAddToCart(item); }
-      else { const fd = new FormData(); fd.set("productID", String(item.id)); await addToCart(fd); }
+      else {
+        const inventory = item.inventoryOptions?.find((option) => option.quantity > 0);
+        if (!inventory) throw new Error("Choose an available size and colorway.");
+        const fd = new FormData();
+        fd.set("inventoryId", String(inventory.inventoryId));
+        await addToCart(fd);
+      }
       // Ask the floating navbar to reload the server-backed cart quantity.
       window.dispatchEvent(new Event("kickflow:cart-updated"));
       setCartStatus("added");
@@ -141,7 +148,7 @@ console.log('pressed')
             className="size-[18px] transition-transform duration-200 hover:scale-110"
             fillBookmarkicon="var(--color-brand-active)"
             sneakerWishlist={Boolean(item.wishlist)}
-            sneakerID={item.id}
+            sneakerID={item.productId ?? item.id}
             onToggle={onBookmarkToggle}
           />
         </div>

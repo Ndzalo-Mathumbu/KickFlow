@@ -7,109 +7,1062 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ======================================================
+// USERS
+// ======================================================
+
 model User {
-  name      String
-  email     String   @unique
-  createdAt DateTime @default(now())
-  id        Int      @id @default(autoincrement())
-  updatedAt DateTime @updatedAt
-  avatar    String?
-  role      Role  @default(USER)
-  address Address[]
-  cart      Cart?
-  order     Order[]
-  welcomeMessage String? 
-  password String?
-  emailVerified EmailVerified @default(FALSE)
-  verificationToken String?  @unique
-  verificationTokenExpires String?
-  forgotPasswordToken String?  @unique
+  id                         Int           @id @default(autoincrement())
+  name                       String
+  email                      String        @unique
+  password                   String?
+  avatar                     String?
+  role                       Role          @default(USER)
+  emailVerified              EmailVerified @default(FALSE)
+  verificationToken          String?       @unique
+  verificationTokenExpires   String?
+  forgotPasswordToken        String?       @unique
   forgotPasswordTokenExpires String?
+  welcomeMessage             String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  seller            Seller?
+  address           Address[]
+  cart              Cart?
+  orders            Order[]
+  couponRedemptions CouponRedemption[]
+  productReviews    ProductReview[]
+  sellerReviews     SellerReview[]
+  returnRequests    ReturnRequest[]
+  wishlistItems     WishlistItem[]
+  productRequests   ProductRequest[]
+  notifications     Notification[]
+  disputes          Dispute[]
 }
+
+// ======================================================
+// SELLERS
+// ======================================================
+
+model Seller {
+  id     Int @id @default(autoincrement())
+  userId Int @unique
+
+  storeName           String
+  storeSlug           String @unique
+  businessEmail       String
+  sellingPolicy       String @db.Text
+  businessDescription String @db.Text
+  businessType        String
+
+  country       String
+  province      String
+  city          String
+  streetAddress String?
+  locationType  String
+
+  logo    String?
+  banner  String?
+  website String?
+
+  status             SellerStatus       @default(ACTIVE)
+  verificationStatus VerificationStatus @default(UNVERIFIED)
+
+  acceptedTermsAt      DateTime
+  acceptedTermsVersion String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user            User                 @relation(fields: [userId], references: [id])
+  listings        Listing[]
+  reviews         SellerReview[]
+  coupons         Coupon[]
+  sellerOrders    SellerOrder[]
+  subscriptions   SellerSubscription[]
+  payouts         SellerPayout[]
+  listingBoosts   ListingBoost[]
+  bundleDiscounts BundleDiscount[]
+  productRequests ProductRequest[]
+
+  @@index([status])
+  @@index([verificationStatus])
+}
+
+// ======================================================
+// PRODUCT CATALOGUE
+// ======================================================
 
 model Product {
-  id           Int          @id @default(autoincrement())
-  name         String
-  brand        String
-  color        String
-  price        Int          @default(0)
-  description  String       @db.VarChar(150)
-  stock        String       @default("In stock")
-  category     String
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
-  wishlist     Boolean      @default(false)
-  rate         Float        @default(0)
-  sale         Boolean      @default(false)
-  discount     Int          @default(0)
-  numRemaining Int
-  reviews      String?      @db.VarChar(200)
-  size         Int[]
-  image        String[]
-  cartItem     CartItems[]
-  orderItems   OrderItems[]
+  id          Int     @id @default(autoincrement())
+  name        String
+  brand       String
+  category    String
+  modelNumber String?
+  description String  @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  colorways     ProductColorway[]
+  listings      Listing[]
+  reviews       ProductReview[]
+  wishlistItems WishlistItem[]
+
+  @@index([brand, name])
+  @@index([category])
 }
 
+model ProductColorway {
+  id        Int     @id @default(autoincrement())
+  productId Int
+  name      String
+  color     String
+  colorHex  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  product          Product           @relation(fields: [productId], references: [id])
+  listingColorways ListingColorway[]
+
+  @@unique([productId, name])
+  @@index([productId])
+}
+
+// ======================================================
+// SELLER LISTINGS
+// ======================================================
+
+model Listing {
+  id        Int @id @default(autoincrement())
+  sellerId  Int
+  productId Int
+
+  price       Decimal @db.Decimal(10, 2)
+  description String  @db.Text
+
+  sale         Boolean   @default(false)
+  discount     Int       @default(0)
+  saleStartsAt DateTime?
+  saleEndsAt   DateTime?
+
+  status ListingStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  seller  Seller  @relation(fields: [sellerId], references: [id])
+  product Product @relation(fields: [productId], references: [id])
+
+  orderItems       OrderItems[]
+  video            ListingVideo?
+  colorways        ListingColorway[]
+  additionalImages ListingAdditionalImage[]
+  coupons          CouponListing[]
+  boosts           ListingBoost[]
+  bundleDiscounts  BundleDiscountListing[]
+
+  @@index([sellerId])
+  @@index([productId])
+  @@index([status])
+  @@index([sellerId, status])
+}
+
+model ListingColorway {
+  id                Int @id @default(autoincrement())
+  listingId         Int
+  productColorwayId Int
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  listing         Listing         @relation(fields: [listingId], references: [id])
+  productColorway ProductColorway @relation(fields: [productColorwayId], references: [id])
+
+  inventory Inventory[]
+  images    ListingImage[]
+
+  @@unique([listingId, productColorwayId])
+  @@index([listingId])
+  @@index([productColorwayId])
+}
+
+model Inventory {
+  id                Int @id @default(autoincrement())
+  listingColorwayId Int
+
+  size     Float
+  quantity Int   @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  listingColorway ListingColorway @relation(fields: [listingColorwayId], references: [id])
+  cartItems       CartItems[]
+  orderItems      OrderItems[]
+
+  @@unique([listingColorwayId, size])
+  @@index([listingColorwayId])
+}
+
+model ListingImage {
+  id                Int @id @default(autoincrement())
+  listingColorwayId Int
+
+  storageKey String           @unique
+  url        String?
+  title      String?
+  altText    String?
+  type       ListingImageType
+  sortOrder  Int              @default(0)
+
+  contentType String?
+  fileSize    Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  listingColorway ListingColorway @relation(fields: [listingColorwayId], references: [id])
+
+  @@index([listingColorwayId])
+  @@index([listingColorwayId, type])
+}
+
+model ListingAdditionalImage {
+  id        Int @id @default(autoincrement())
+  listingId Int
+
+  storageKey  String  @unique
+  url         String?
+  altText     String?
+  sortOrder   Int     @default(0)
+  contentType String?
+  fileSize    Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  listing Listing @relation(fields: [listingId], references: [id])
+
+  @@index([listingId])
+}
+
+model ListingVideo {
+  id        Int @id @default(autoincrement())
+  listingId Int @unique
+
+  storageKey  String  @unique
+  url         String?
+  title       String?
+  duration    Int
+  contentType String
+  fileSize    Int
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  listing Listing @relation(fields: [listingId], references: [id])
+
+  @@index([listingId])
+}
+
+// ======================================================
+// REVIEWS
+// ======================================================
+
+model ProductReview {
+  id          Int @id @default(autoincrement())
+  userId      Int
+  productId   Int
+  orderItemId Int @unique
+
+  rating  Int
+  title   String?
+  comment String? @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User       @relation(fields: [userId], references: [id])
+  product   Product    @relation(fields: [productId], references: [id])
+  orderItem OrderItems @relation(fields: [orderItemId], references: [id])
+
+  @@index([productId])
+  @@index([userId])
+}
+
+model SellerReview {
+  id          Int @id @default(autoincrement())
+  userId      Int
+  sellerId    Int
+  orderItemId Int @unique
+
+  rating  Int
+  title   String?
+  comment String? @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User       @relation(fields: [userId], references: [id])
+  seller    Seller     @relation(fields: [sellerId], references: [id])
+  orderItem OrderItems @relation(fields: [orderItemId], references: [id])
+
+  @@index([sellerId])
+  @@index([userId])
+}
+
+// ======================================================
+// CART
+// ======================================================
+
 model Cart {
-  id        Int         @id @default(autoincrement())
-  userID    Int         @unique
-  createdAt DateTime    @default(now())
-  updatedAt DateTime    @updatedAt
-  user      User        @relation(fields: [userID], references: [id])
-  items     CartItems[]
+  id        Int      @id @default(autoincrement())
+  userID    Int      @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user  User        @relation(fields: [userID], references: [id])
+  items CartItems[]
 }
 
 model CartItems {
-  id        Int      @id @default(autoincrement())
-  cartID    Int
-  productID Int
+  id          Int @id @default(autoincrement())
+  cartID      Int
+  inventoryId Int
+
+  quantity Int @default(1)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-  quantity  Int      @default(1)
-  cart      Cart     @relation(fields: [cartID], references: [id])
-  product   Product  @relation(fields: [productID], references: [id])
 
-  @@unique([cartID, productID])
+  cart      Cart      @relation(fields: [cartID], references: [id])
+  inventory Inventory @relation(fields: [inventoryId], references: [id])
+
+  @@unique([cartID, inventoryId])
+  @@index([inventoryId])
 }
+
+// ======================================================
+// ADDRESSES
+// ======================================================
 
 model Address {
   id         Int    @id @default(autoincrement())
-  userID     Int    
+  userID     Int
   street     String
   city       String
   postalCode Int
   country    String
-  user       User   @relation(fields: [userID], references: [id])
-  order      Order[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @default(now()) @updatedAt
 
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user   User    @relation(fields: [userID], references: [id])
+  orders Order[]
+
+  @@index([userID])
 }
+
+// ======================================================
+// ORDERS AND MULTI-SELLER CHECKOUT
+// ======================================================
 
 model Order {
-  id         Int          @id @default(autoincrement())
-  addressID  Int          @unique
-  userID     Int         @unique
-  status     OrderStatus  @default(PENDING)
-  totalPrice Float        @default(0)
-  address    Address      @relation(fields: [addressID], references: [id])
-  user       User         @relation(fields: [userID], references: [id])
-  items      OrderItems[]
+  id        Int @id @default(autoincrement())
+  addressID Int
+  userID    Int
+
+  status OrderStatus @default(PENDING)
+
+  subtotal      Decimal @default(0) @db.Decimal(10, 2)
+  discountTotal Decimal @default(0) @db.Decimal(10, 2)
+  shippingTotal Decimal @default(0) @db.Decimal(10, 2)
+  totalPrice    Decimal @default(0) @db.Decimal(10, 2)
+
   createdAt DateTime @default(now())
-  updatedAt DateTime @default(now()) @updatedAt
-  @@unique([userID, addressID])
+  updatedAt DateTime @updatedAt
+
+  address      Address       @relation(fields: [addressID], references: [id])
+  user         User          @relation(fields: [userID], references: [id])
+  sellerOrders SellerOrder[]
+  payments     Payment[]
+  refunds      Refund[]
+
+  @@index([userID])
+  @@index([addressID])
+  @@index([status])
 }
 
-model OrderItems {
-  id        Int     @id @default(autoincrement())
-  orderID   Int
-  productID Int
-  quantity  Int
-  price     Float
-  order     Order   @relation(fields: [orderID], references: [id])
-  product   Product @relation(fields: [productID], references: [id])
+model SellerOrder {
+  id       Int @id @default(autoincrement())
+  orderId  Int
+  sellerId Int
+
+  status OrderStatus @default(PENDING)
+
+  subtotal       Decimal @default(0) @db.Decimal(10, 2)
+  couponDiscount Decimal @default(0) @db.Decimal(10, 2)
+  shippingAmount Decimal @default(0) @db.Decimal(10, 2)
+  totalPrice     Decimal @default(0) @db.Decimal(10, 2)
+
+  // Commission terms captured when this seller order is created.
+  commissionRate   Decimal @default(0) @db.Decimal(5, 2)
+  commissionAmount Decimal @default(0) @db.Decimal(10, 2)
+  sellerNetAmount  Decimal @default(0) @db.Decimal(10, 2)
+
+  // Seller policy captured at checkout.
+  sellerPolicySnapshot String @db.Text
+
+  // Delivery and buyer-protection timestamps.
+  deliveredAt         DateTime?
+  complaintDeadlineAt DateTime?
+  payoutEligibleAt    DateTime?
+  payoutOnHold        Boolean   @default(false)
+
+  // Cancellation information.
+  cancellationReason String?   @db.Text
+  cancelledAt        DateTime?
+
   createdAt DateTime @default(now())
-  updatedAt DateTime @default(now()) @updatedAt
+  updatedAt DateTime @updatedAt
+
+  order  Order  @relation(fields: [orderId], references: [id])
+  seller Seller @relation(fields: [sellerId], references: [id])
+
+  items              OrderItems[]
+  couponRedemption   CouponRedemption?
+  paymentAllocations PaymentAllocation[]
+  payoutAllocations  PayoutAllocation[]
+  refunds            Refund[]
+  shipments          Shipment[]
+  disputes           Dispute[]
+
+  @@unique([orderId, sellerId])
+  @@index([sellerId])
+  @@index([status])
+  @@index([payoutEligibleAt])
+}
+
+// ======================================================
+// ORDER ITEMS
+// ======================================================
+
+model OrderItems {
+  id            Int @id @default(autoincrement())
+  sellerOrderId Int
+  listingId     Int
+  inventoryId   Int
+
+  // Historical snapshots: these preserve what the buyer purchased.
+  productName     String
+  productBrand    String
+  sellerStoreName String
+  colorwayName    String
+  size            Float
+
+  quantity Int
+
+  originalUnitPrice Decimal @db.Decimal(10, 2)
+  originalLineTotal Decimal @db.Decimal(10, 2)
+  couponDiscount    Decimal @default(0) @db.Decimal(10, 2)
+  finalUnitPrice    Decimal @db.Decimal(10, 2)
+  finalLineTotal    Decimal @db.Decimal(10, 2)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sellerOrder SellerOrder @relation(fields: [sellerOrderId], references: [id])
+  listing     Listing     @relation(fields: [listingId], references: [id])
+  inventory   Inventory   @relation(fields: [inventoryId], references: [id])
+
+  productReview  ProductReview?
+  sellerReview   SellerReview?
+  returnRequests ReturnRequest[]
+  refunds        Refund[]
+  disputes       Dispute[]
+
+  @@index([sellerOrderId])
+  @@index([listingId])
+  @@index([inventoryId])
+}
+
+// ======================================================
+// COUPONS
+// ======================================================
+
+model Coupon {
+  id       Int @id @default(autoincrement())
+  sellerId Int
+
+  code          String
+  description   String?
+  discountType  CouponDiscountType
+  discountValue Decimal            @db.Decimal(10, 2)
+  minimumSpend  Decimal?           @db.Decimal(10, 2)
+
+  appliesToAllListings Boolean @default(true)
+
+  maxRedemptions Int?
+  maxPerCustomer Int  @default(1)
+
+  startsAt  DateTime
+  expiresAt DateTime
+
+  status CouponStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  seller      Seller             @relation(fields: [sellerId], references: [id])
+  listings    CouponListing[]
+  redemptions CouponRedemption[]
+
+  @@unique([sellerId, code])
+  @@index([sellerId])
+  @@index([status])
+  @@index([startsAt, expiresAt])
+}
+
+model CouponListing {
+  id        Int @id @default(autoincrement())
+  couponId  Int
+  listingId Int
+
+  createdAt DateTime @default(now())
+
+  coupon  Coupon  @relation(fields: [couponId], references: [id])
+  listing Listing @relation(fields: [listingId], references: [id])
+
+  @@unique([couponId, listingId])
+  @@index([listingId])
+}
+
+model CouponRedemption {
+  id            Int @id @default(autoincrement())
+  couponId      Int
+  userId        Int
+  sellerOrderId Int @unique
+
+  discountAmount Decimal @db.Decimal(10, 2)
+
+  redeemedAt DateTime @default(now())
+
+  coupon      Coupon      @relation(fields: [couponId], references: [id])
+  user        User        @relation(fields: [userId], references: [id])
+  sellerOrder SellerOrder @relation(fields: [sellerOrderId], references: [id])
+
+  @@index([couponId])
+  @@index([userId])
+}
+
+// ======================================================
+// PAYMENTS
+// ======================================================
+
+model Payment {
+  id      Int @id @default(autoincrement())
+  orderId Int
+
+  provider          String
+  providerPaymentId String? @unique
+  idempotencyKey    String? @unique
+
+  amount   Decimal @db.Decimal(10, 2)
+  currency String  @default("ZAR")
+
+  status PaymentStatus @default(PENDING)
+
+  paidAt        DateTime?
+  failureReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  order       Order               @relation(fields: [orderId], references: [id])
+  allocations PaymentAllocation[]
+
+  @@index([orderId])
+  @@index([status])
+}
+
+model PaymentAllocation {
+  id            Int @id @default(autoincrement())
+  paymentId     Int
+  sellerOrderId Int
+
+  allocatedAmount Decimal @db.Decimal(10, 2)
+
+  createdAt DateTime @default(now())
+
+  payment     Payment     @relation(fields: [paymentId], references: [id])
+  sellerOrder SellerOrder @relation(fields: [sellerOrderId], references: [id])
+
+  @@unique([paymentId, sellerOrderId])
+  @@index([sellerOrderId])
+}
+
+// ======================================================
+// SELLER PLANS AND SUBSCRIPTIONS
+// ======================================================
+
+model SellerPlan {
+  id   Int    @id @default(autoincrement())
+  code String @unique
+  name String
+
+  monthlyPrice      Decimal @db.Decimal(10, 2)
+  commissionRate    Decimal @db.Decimal(5, 2)
+  maxActiveListings Int?
+
+  payoutSpeed PayoutSpeed
+
+  basicAIListingTools      Boolean @default(false)
+  automaticPriceDropAlerts Boolean @default(false)
+  customMiniStorefront     Boolean @default(false)
+  promoCodeTools           Boolean @default(false)
+  priorityFeedPlacement    Boolean @default(false)
+  fullKickFlowIntelligence Boolean @default(false)
+  topTierSearchPriority    Boolean @default(false)
+  featuredPlacement        Boolean @default(false)
+  advancedBundleDiscounts  Boolean @default(false)
+  deepFinancialAnalytics   Boolean @default(false)
+
+  subscriptions SellerSubscription[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SellerSubscription {
+  id       Int @id @default(autoincrement())
+  sellerId Int
+  planId   Int
+
+  status SubscriptionStatus @default(ACTIVE)
+
+  startsAt      DateTime
+  endsAt        DateTime?
+  cancelledAt   DateTime?
+  nextBillingAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  seller   Seller                @relation(fields: [sellerId], references: [id])
+  plan     SellerPlan            @relation(fields: [planId], references: [id])
+  payments SubscriptionPayment[]
+
+  @@index([sellerId, status])
+  @@index([planId])
+}
+
+model SubscriptionPayment {
+  id                   Int @id @default(autoincrement())
+  sellerSubscriptionId Int
+
+  amount   Decimal @db.Decimal(10, 2)
+  currency String  @default("ZAR")
+
+  provider          String
+  providerPaymentId String? @unique
+  idempotencyKey    String? @unique
+
+  status        PaymentStatus @default(PENDING)
+  paidAt        DateTime?
+  failureReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sellerSubscription SellerSubscription @relation(fields: [sellerSubscriptionId], references: [id])
+
+  @@index([sellerSubscriptionId])
+  @@index([status])
+}
+
+// ======================================================
+// SELLER PAYOUTS
+// ======================================================
+
+model SellerPayout {
+  id       Int @id @default(autoincrement())
+  sellerId Int
+
+  amount   Decimal @db.Decimal(10, 2)
+  currency String  @default("ZAR")
+
+  provider         String
+  providerPayoutId String? @unique
+  idempotencyKey   String? @unique
+
+  status PayoutStatus @default(PENDING)
+
+  scheduledAt   DateTime?
+  initiatedAt   DateTime?
+  paidAt        DateTime?
+  failureReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  seller      Seller             @relation(fields: [sellerId], references: [id])
+  allocations PayoutAllocation[]
+
+  @@index([sellerId, status])
+}
+
+model PayoutAllocation {
+  id            Int @id @default(autoincrement())
+  payoutId      Int
+  sellerOrderId Int
+
+  amount Decimal @db.Decimal(10, 2)
+
+  createdAt DateTime @default(now())
+
+  payout      SellerPayout @relation(fields: [payoutId], references: [id])
+  sellerOrder SellerOrder  @relation(fields: [sellerOrderId], references: [id])
+
+  @@unique([payoutId, sellerOrderId])
+  @@index([sellerOrderId])
+}
+
+// ======================================================
+// LISTING BOOSTS
+// ======================================================
+
+model ListingBoost {
+  id        Int @id @default(autoincrement())
+  sellerId  Int
+  listingId Int
+
+  amount   Decimal @db.Decimal(10, 2)
+  currency String  @default("ZAR")
+
+  provider          String?
+  providerPaymentId String? @unique
+
+  status BoostStatus @default(PENDING)
+
+  startsAt DateTime?
+  endsAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  seller  Seller  @relation(fields: [sellerId], references: [id])
+  listing Listing @relation(fields: [listingId], references: [id])
+
+  @@index([sellerId, status])
+  @@index([listingId, status])
+}
+
+// ======================================================
+// BUNDLE DISCOUNTS
+// ======================================================
+
+model BundleDiscount {
+  id       Int @id @default(autoincrement())
+  sellerId Int
+
+  name          String
+  discountType  CouponDiscountType
+  discountValue Decimal            @db.Decimal(10, 2)
+  minimumItems  Int                @default(2)
+
+  startsAt  DateTime
+  expiresAt DateTime?
+  status    CouponStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  seller   Seller                  @relation(fields: [sellerId], references: [id])
+  listings BundleDiscountListing[]
+
+  @@index([sellerId, status])
+}
+
+model BundleDiscountListing {
+  id               Int @id @default(autoincrement())
+  bundleDiscountId Int
+  listingId        Int
+
+  bundleDiscount BundleDiscount @relation(fields: [bundleDiscountId], references: [id])
+  listing        Listing        @relation(fields: [listingId], references: [id])
+
+  @@unique([bundleDiscountId, listingId])
+  @@index([listingId])
+}
+
+// ======================================================
+// SHIPPING AND COURIER TRACKING
+// ======================================================
+
+model Shipment {
+  id              Int  @id @default(autoincrement())
+  sellerOrderId   Int
+  returnRequestId Int?
+
+  type   ShipmentType   @default(OUTBOUND)
+  status ShipmentStatus @default(PENDING)
+
+  courierName    String?
+  trackingNumber String?
+  trackingUrl    String?
+
+  // Preserve the addresses used for this shipment.
+  collectionAddressSnapshot String? @db.Text
+  deliveryAddressSnapshot   String  @db.Text
+
+  // Actual amount charged by the courier.
+  courierCost Decimal? @db.Decimal(10, 2)
+
+  estimatedDeliveryAt DateTime?
+  bookedAt            DateTime?
+  collectedAt         DateTime?
+  deliveredAt         DateTime?
+  failedAt            DateTime?
+
+  failureReason String? @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sellerOrder   SellerOrder    @relation(fields: [sellerOrderId], references: [id])
+  returnRequest ReturnRequest? @relation(fields: [returnRequestId], references: [id])
+
+  @@index([sellerOrderId])
+  @@index([returnRequestId])
+  @@index([trackingNumber])
+  @@index([status])
+}
+
+// ======================================================
+// RETURNS
+// ======================================================
+
+model ReturnRequest {
+  id          Int @id @default(autoincrement())
+  orderItemId Int
+  userId      Int
+
+  quantity    Int
+  reason      String
+  description String? @db.Text
+
+  status ReturnStatus @default(REQUESTED)
+
+  requestedAt DateTime  @default(now())
+  receivedAt  DateTime?
+  completedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  orderItem OrderItems @relation(fields: [orderItemId], references: [id])
+  user      User       @relation(fields: [userId], references: [id])
+
+  refunds   Refund[]
+  shipments Shipment[]
+
+  @@index([orderItemId])
+  @@index([userId])
+  @@index([status])
+}
+
+// ======================================================
+// REFUNDS
+// ======================================================
+
+model Refund {
+  id              Int  @id @default(autoincrement())
+  orderId         Int
+  sellerOrderId   Int?
+  orderItemId     Int?
+  returnRequestId Int?
+
+  amount Decimal @db.Decimal(10, 2)
+  reason String
+
+  providerRefundId String?      @unique
+  status           RefundStatus @default(PENDING)
+
+  processedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  order         Order          @relation(fields: [orderId], references: [id])
+  sellerOrder   SellerOrder?   @relation(fields: [sellerOrderId], references: [id])
+  orderItem     OrderItems?    @relation(fields: [orderItemId], references: [id])
+  returnRequest ReturnRequest? @relation(fields: [returnRequestId], references: [id])
+
+  @@index([orderId])
+  @@index([sellerOrderId])
+  @@index([orderItemId])
+  @@index([returnRequestId])
+  @@index([status])
+}
+
+// ======================================================
+// BUYER COMPLAINTS AND DISPUTES
+// ======================================================
+
+model Dispute {
+  id            Int  @id @default(autoincrement())
+  sellerOrderId Int
+  userId        Int
+  orderItemId   Int?
+
+  reason      String
+  description String @db.Text
+
+  status DisputeStatus @default(OPEN)
+
+  resolution String?   @db.Text
+  resolvedAt DateTime?
+  closedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sellerOrder SellerOrder @relation(fields: [sellerOrderId], references: [id])
+  user        User        @relation(fields: [userId], references: [id])
+  orderItem   OrderItems? @relation(fields: [orderItemId], references: [id])
+
+  evidence DisputeEvidence[]
+
+  @@index([sellerOrderId, status])
+  @@index([userId])
+}
+
+model DisputeEvidence {
+  id        Int @id @default(autoincrement())
+  disputeId Int
+
+  storageKey  String  @unique
+  fileName    String?
+  contentType String?
+  fileSize    Int?
+
+  createdAt DateTime @default(now())
+
+  dispute Dispute @relation(fields: [disputeId], references: [id])
+
+  @@index([disputeId])
+}
+
+// ======================================================
+// BUYER WISHLISTS
+// ======================================================
+
+model WishlistItem {
+  id        Int @id @default(autoincrement())
+  userId    Int
+  productId Int
+
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id])
+  product Product @relation(fields: [productId], references: [id])
+
+  @@unique([userId, productId])
+  @@index([productId])
+}
+
+// ======================================================
+// NOTIFICATIONS
+// ======================================================
+
+model Notification {
+  id       Int              @id @default(autoincrement())
+  userId   Int
+  type     NotificationType
+  title    String
+  message  String           @db.Text
+  metadata Json?
+  readAt   DateTime?
+
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, readAt])
+  @@index([createdAt])
+}
+
+// ======================================================
+// CATALOGUE PRODUCT REQUESTS
+// ======================================================
+
+model ProductRequest {
+  id       Int @id @default(autoincrement())
+  userId   Int
+  sellerId Int
+
+  requestedName        String
+  requestedBrand       String
+  requestedCategory    String
+  requestedModelNumber String?
+  description          String? @db.Text
+
+  status ProductRequestStatus @default(PENDING)
+
+  adminNotes String?   @db.Text
+  reviewedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id])
+  seller Seller @relation(fields: [sellerId], references: [id])
+
+  @@index([sellerId, status])
+  @@index([userId])
+}
+
+// ======================================================
+// ENUMS
+// ======================================================
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum EmailVerified {
+  TRUE
+  FALSE
+}
+
+enum SellerStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum ListingStatus {
+  ACTIVE
+  INACTIVE
+  SOLD_OUT
+  SUSPENDED
+}
+
+enum ListingImageType {
+  MAIN
+  DETAIL
 }
 
 enum OrderStatus {
@@ -121,12 +1074,109 @@ enum OrderStatus {
   CANCELLED
 }
 
-enum Role {
-  USER
-  ADMIN
+enum CouponDiscountType {
+  PERCENTAGE
+  FIXED_AMOUNT
 }
 
-enum EmailVerified {
-TRUE
-FALSE
+enum CouponStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum ReturnStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  RETURNING
+  RECEIVED
+  COMPLETED
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum PayoutSpeed {
+  STANDARD
+  NEXT_DAY
+  SAME_DAY
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELLED
+  EXPIRED
+  PAST_DUE
+  PENDING
+}
+
+enum PayoutStatus {
+  PENDING
+  PROCESSING
+  PAID
+  FAILED
+  CANCELLED
+}
+
+enum BoostStatus {
+  PENDING
+  ACTIVE
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum ShipmentType {
+  OUTBOUND
+  RETURN
+}
+
+enum ShipmentStatus {
+  PENDING
+  BOOKED
+  PICKED_UP
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  FAILED
+  RETURNED
+  CANCELLED
+}
+
+enum DisputeStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED_BUYER
+  RESOLVED_SELLER
+  CLOSED
+}
+
+enum ProductRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum NotificationType {
+  PRICE_DROP
+  ORDER_UPDATE
+  PAYMENT_UPDATE
+  PROMOTION
+  SELLER_UPDATE
+  GENERAL
 }

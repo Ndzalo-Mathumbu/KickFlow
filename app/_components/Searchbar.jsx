@@ -132,14 +132,14 @@ const Search = function ({
                                 className="w-5 h-5"
                                 fillBookmarkicon={`var(--color-brand-active)`}
                                 sneakerWishlist={sneaker.wishlist}
-                                sneakerID={sneaker.id}
+                                sneakerID={sneaker.productId ?? sneaker.id}
                                 onClick={(e) => e.stopPropagation()}
                               />
                             ) : (
                               <BookmarkSneaker
                                 className="w-5 h-5"
                                 sneakerWishlist={sneaker.wishlist}
-                                sneakerID={sneaker.id}
+                                sneakerID={sneaker.productId ?? sneaker.id}
                                 onClick={(e) => e.stopPropagation()}
                               />
                             ))}

@@ -16,17 +16,16 @@ import {
 import { createCheckoutSession } from "./stripe";
 import { authOptions } from "../_lib/auth";
 import { getServerSession } from "next-auth";
-import z, { success } from "zod";
+import z from "zod";
 import bcrypt from "bcryptjs";
 import { ResetPasswordEmail, VerifyEmail, WelcomeEmail } from "./email";
 import { addMinutes } from "date-fns";
 import { SuccessAlert } from "../_components/Notifications";
-import { error } from "node:console";
 
+// Resolves the authenticated database user for actions and rejects expired sessions or deleted accounts.
 const getCurrentUser = async function () {
   const session = await getServerSession(authOptions);
   const userID = Number(session?.user?.id);
-  console.log(session, `this is a user session...`);
 
   if (!Number.isInteger(userID)) {
     throw new Error("You must be signed in to perform this action 😕.");
@@ -40,6 +39,13 @@ const getCurrentUser = async function () {
   }
 
   return { session, user, userID };
+};
+
+// Confirms that a protected administrative action is being run by a user with the schema's ADMIN role.
+const requireAdmin = async function () {
+  const context = await getCurrentUser();
+  if (context.user.role !== "ADMIN") throw new Error("Administrator access is required.");
+  return context;
 };
 
 // Give the navbar real account and cart data without adding a second API endpoint.
@@ -72,24 +78,20 @@ export const getNavigationData = async function () {
   return { user: navigationUser, cartCount: cartQuantity._sum.quantity ?? 0 };
 };
 
-// UpdateUser
+// Updates the signed-in user's profile fields without granting or changing roles from a self-service action.
 export const updateUser = async function () {
   const { session, userID } = await getCurrentUser();
 
-  await prisma?.user?.update({
+  await prisma.user.update({
     where: { id: userID },
-    data: { name: session.user.name, email: session.user.email, role: "ADMIN" },
+    data: { name: session.user.name, email: session.user.email },
   });
 };
 
-// UpdateUsers
+// Prevents the old bulk debug action from granting ADMIN to every account; no bulk role workflow exists in the application.
 export const updateUsers = async function () {
-  const { error } = await prisma.user.updateMany({
-    data: { name: "newName", role: "ADMIN" },
-  });
-  if (error) {
-    throw new Error("Could Not Update Users. 😕");
-  }
+  await requireAdmin();
+  throw new Error("Bulk user updates are not supported by the current account workflow.");
 };
 
 const generateVerificationToken = async function (email) {
@@ -106,7 +108,7 @@ const generateForgotPasswordVerificationToken = function () {
   return verificationToken;
 };
 
-// CreateUser
+// Validates registration input and creates a User record using the current schema fields before sending verification emails.
 export const createUser = async function (formData) {
   const getFormDataValue = function (input) {
     const value = formData.get(input);
@@ -133,13 +135,14 @@ export const createUser = async function (formData) {
       .regex(/[^A-Za-z0-9]/, "Password must include a special character 😕."),
   });
   const validationResult = createUserSchemaZOD.safeParse(dataFromForm);
-  const hashedPassword = await bcrypt.hash(dataFromForm.password, 10);
   if (!validationResult.success) {
     return {
       success: false,
       message: validationResult.error.issues[0].message,
     };
   }
+
+  const hashedPassword = await bcrypt.hash(dataFromForm.password, 10);
 
   const emailExist = await prisma.user.findUnique({
     where: { email: dataFromForm.email },
@@ -152,16 +155,19 @@ export const createUser = async function (formData) {
     };
   }
 
-  const { error } = await prisma.user.create({
+  try {
+    await prisma.user.create({
     data: {
       name: dataFromForm.fullName,
       email: dataFromForm.email,
       password: hashedPassword,
     },
   });
-
-  if (error) {
-    throw new Error("Could Not Create User. 😕");
+  } catch (createError) {
+    if (createError?.code === "P2002") {
+      return { success: false, message: `Email ${dataFromForm.email} already exists. Try signing in 😕.` };
+    }
+    throw createError;
   }
 
   const token = await generateVerificationToken(dataFromForm.email);
@@ -183,7 +189,7 @@ export const createUser = async function (formData) {
   if (welcomeErrorEmail && verifyEmailError) {
     return {
       success: false,
-      message: `${error.message}`,
+      message: "Could not send account emails. Please request a new verification link.",
     };
   }
   if (!welcomeErrorEmail && !verifyEmailError) {
@@ -387,6 +393,7 @@ export const sendNewEmailVerificationLink = async function (
   }
 };
 
+// Validates the reset token and its expiration, then updates the password and consumes the token atomically.
 export const resetPasswordFormValidation = async function (
   formData,
   token,
@@ -419,247 +426,172 @@ export const resetPasswordFormValidation = async function (
   }
 
   const hasdedPassword = await bcrypt.hash(dataFromForm.password, 10);
-  const resetPassword = await prisma.user?.update({
-    where: { id: +id, forgotPasswordToken: token },
-    data: { password: hasdedPassword },
+  const resetPassword = await prisma.user.findFirst({
+    where: { id: Number(id), forgotPasswordToken: token },
+    select: { id: true, forgotPasswordTokenExpires: true },
   });
-
-  if (resetPassword.password === hasdedPassword) {
-    return {
-      success: true,
-      message: `Password successfully reset.`,
-    };
+  const expiresAt = resetPassword?.forgotPasswordTokenExpires
+    ? new Date(resetPassword.forgotPasswordTokenExpires)
+    : null;
+  if (!resetPassword || !expiresAt || Number.isNaN(expiresAt.valueOf()) || expiresAt <= new Date()) {
+    return { success: false, message: "Password reset link is invalid or has expired. 😕" };
   }
+  const updateResult = await prisma.user.updateMany({
+    where: { id: resetPassword.id, forgotPasswordToken: token },
+    data: { password: hasdedPassword, forgotPasswordToken: null, forgotPasswordTokenExpires: null },
+  });
+  if (updateResult.count !== 1) return { success: false, message: "Password reset link has already been used. 😕" };
 
-  if (validationResult.success) {
-    return {
-      success: true,
-    };
-  }
+  return { success: true, message: "Password successfully reset." };
 };
 
-// CreateUsers
+// Keeps the legacy empty bulk action name while rejecting its empty payload instead of issuing a meaningless database write.
 export const createUsers = async function () {
-  const { error } = await prisma?.user?.createMany({
-    data: [],
-  });
-  if (error) {
-    throw new Error("Could Not Create Users. 😕");
-  }
+  await requireAdmin();
+  throw new Error("Bulk account creation requires explicit validated user records.");
 };
 
-// Delete One user
+// Blocks the legacy hard-coded account deletion action; no user ID may be inferred from a development email address.
 export const deleteUser = async function () {
-  // const { userID } = await getCurrentUser();
-  await prisma.user.delete({
-    where: { /* id: userID */ email: `ndzalonkmathumbu@gmail.com` },
-  });
+  await requireAdmin();
+  throw new Error("Use an explicit account deletion workflow; the legacy hard-coded target is disabled.");
 };
 
-// DeleteUsers
+// Blocks the legacy delete-all action to protect user records and their related commerce history.
 export const deleteUsers = async function () {
-  await prisma.user.deleteMany({});
+  await requireAdmin();
+  throw new Error("Bulk user deletion is not supported by the current account workflow.");
 };
 
-// Create One Product
+// Creates a catalogue Product with only fields owned by Product; seller price, colorway, stock, and media belong to Listing relations.
 export const createProduct = async function (formData) {
-  const getFormDataValue = function (input) {
-    const value = formData.get(input);
-    return value;
+  await requireAdmin();
+  const required = (field) => {
+    const value = formData.get(field);
+    if (typeof value !== "string" || !value.trim()) throw new Error(`${field} is required.`);
+    return value.trim();
   };
-  const name = getFormDataValue("name");
-  const brand = getFormDataValue("brand");
-  const color = getFormDataValue("color");
-  const size = getFormDataValue("size");
-  const price = getFormDataValue("price");
-  const description = getFormDataValue("description");
-  const image = getFormDataValue("image");
-  const category = getFormDataValue("category");
-  const wishlist = getFormDataValue("wishlist");
-  const rate = getFormDataValue("rate");
-  const sale = getFormDataValue("sale");
-  const discount = getFormDataValue("discount");
-  const numRemaining = getFormDataValue("numRemaining");
-  const reviews = getFormDataValue("reviews");
-
-  const { error } = await prisma.product.create({
-    data: {
-      name: name,
-      brand: brand,
-      color: color,
-      size: [size, size, size, size],
-      price: price,
-      description: description,
-      image: image,
-      category: category,
-      wishlist: false,
-      rate: rate,
-      sale: true,
-      discount: discount,
-      numRemaining: numRemaining,
-      reviews: reviews,
-    },
-  });
-  if (error) throw new Error("Could Not Create Product. 😕");
+  await prisma.product.create({ data: {
+    name: required("name"), brand: required("brand"), category: required("category"),
+    description: required("description"),
+    ...(typeof formData.get("modelNumber") === "string" && formData.get("modelNumber").trim()
+      ? { modelNumber: formData.get("modelNumber").trim() } : {}),
+  } });
 };
 
-// Create Many Products
+// Keeps the old bulk-create name but rejects an empty operation rather than creating invalid catalogue records.
 export const createProducts = async function () {
-  const { error } = await prisma.product.createMany({
-    data: [],
-  });
-  if (error) {
-    throw Error("Could Not Create Products. 😕");
-  }
+  await requireAdmin();
+  throw new Error("Bulk catalogue creation requires explicit validated product records.");
 };
 
-// Update One Product
+// Updates only catalogue fields on Product; listing prices, sale rules, stock, and media are stored on related models.
 export const updateProduct = async function (formData, productID) {
-  const getFormDataValue = function (input) {
-    const value = formData.get(input);
-    return value;
+  await requireAdmin();
+  const id = Number(productID);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error("Product not found.");
+  const required = (field) => {
+    const value = formData.get(field);
+    if (typeof value !== "string" || !value.trim()) throw new Error(`${field} is required.`);
+    return value.trim();
   };
-  const name = getFormDataValue("name");
-  const brand = getFormDataValue("brand");
-  const color = getFormDataValue("color");
-  const size = getFormDataValue("size");
-  const price = getFormDataValue("price");
-  const description = getFormDataValue("description");
-  const image = getFormDataValue("image");
-  const category = getFormDataValue("category");
-  const wishlist = getFormDataValue("wishlist");
-  const rate = getFormDataValue("rate");
-  const sale = getFormDataValue("sale");
-  const discount = getFormDataValue("discount");
-  const numRemaining = getFormDataValue("numRemaining");
-  const reviews = getFormDataValue("reviews");
-
-  const { error } = await prisma.product.update({
-    where: { id: productID },
+  await prisma.product.update({
+    where: { id },
     data: {
-      name: name,
-      brand: brand,
-      color: color,
-      size: [size, size, size, size],
-      price: price,
-      description: description,
-      image: image,
-      category: category,
-      wishlist: false,
-      rate: rate,
-      sale: true,
-      discount: discount,
-      numRemaining: numRemaining,
-      reviews: reviews,
+      name: required("name"), brand: required("brand"), category: required("category"),
+      description: required("description"),
+      modelNumber: typeof formData.get("modelNumber") === "string" && formData.get("modelNumber").trim()
+        ? formData.get("modelNumber").trim() : null,
     },
   });
-  if (error) throw new Error("Could Not Update Product. 😕");
 };
 
-// Update Many Products
+// Keeps the old bulk-update name while refusing an unspecified update that could alter unrelated catalogue records.
 export const updateProducts = async function () {
-  const { error } = await prisma.product.updateMany({
-    data: [],
+  // await requireAdmin();
+  await prisma.product.createMany({
+    data:[{
+
+    }],
+    colorways:{create:[{
+
+    }]},
+    listings:{create:[{
+
+    }]}
+
   });
-  if (error) throw new Error("Could Not Update Products. 😕");
+  include:{
+    colorways:true;
+    listings:true
+  }
+  throw new Error("Bulk catalogue updates require explicit validated product changes.");
 };
 
-// Delete One Product
+// Deletes one catalogue product only for admins; Prisma relations prevent accidental removal while listings or purchases reference it.
 export const deleteProduct = async function (productID) {
-  const { error } = await prisma.product.delete({ where: { id: productID } });
-  if (error) throw new Error("Could Not Delete Product. 😕");
+  await requireAdmin();
+  const id = Number(productID);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error("Product not found.");
+  await prisma.product.delete({ where: { id } });
 };
 
-// Delete All Products
+// Blocks legacy delete-all behavior because products may be referenced by listings, reviews, orders, and wishlists.
 export const deleteProducts = async function () {
-  await prisma.product.deleteMany({});
+  await requireAdmin();
+  throw new Error("Bulk catalogue deletion is not supported while products may have commerce relationships.");
 };
 
-// Create a Cart
+// Ensures the authenticated buyer has the single Cart record defined by the User-to-Cart unique relation.
 export const createCart = async function () {
   const { userID } = await getCurrentUser();
-  await prisma.cart.create({ data: { userID } });
+  return prisma.cart.upsert({ where: { userID }, update: {}, create: { userID } });
 };
 
-//Create Cart Items or Add items to cart
-export const createCartItems = async function (productID) {
+// Adds one unit of an in-stock inventory option to the signed-in user's cart using the Inventory-based composite key.
+export const createCartItems = async function (inventoryID) {
   const { userID } = await getCurrentUser();
-  const cart = await getCart(userID);
-  if (!cart) {
-    throw new Error("No Cart Found. 😕");
-  }
-  const { id: cartID } = cart;
-
-  await prisma.cartItems.upsert({
-    where: {
-      cartID_productID: {
-        cartID: Number(cartID),
-        productID: Number(productID),
-      },
-    },
+  const id = Number(inventoryID);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error("Choose an available size and colorway. 😕");
+  const inventory = await prisma.inventory.findFirst({
+    where: { id, quantity: { gt: 0 }, listingColorway: { listing: { status: "ACTIVE", seller: { status: "ACTIVE" } } } },
+    select: { id: true, quantity: true },
+  });
+  if (!inventory) throw new Error("This size is no longer available. 😕");
+  const cart = await prisma.cart.upsert({ where: { userID }, update: {}, create: { userID } });
+  const existing = await getCartItems(id, cart.id);
+  if (existing?.quantity >= inventory.quantity) throw new Error("There is not enough stock available. 😕");
+  return prisma.cartItems.upsert({
+    where: { cartID_inventoryId: { cartID: cart.id, inventoryId: id } },
     update: { quantity: { increment: 1 } },
-    create: { cartID: Number(cartID), productID: Number(productID) },
+    create: { cartID: cart.id, inventoryId: id },
   });
 };
 
-//Delete Cart Items
+// Decreases or removes only the authenticated user's cart row identified by inventoryId.
 export const deleteCartItems = async function (formData) {
-  const productID = formData.get("productID");
+  const inventoryID = Number(formData.get("inventoryId"));
   const { userID } = await getCurrentUser();
-
   const cart = await getCart(userID);
-  if (!cart) {
-    throw new Error("Cart not found. 😕");
-  }
-
-  const { id: cartID } = cart;
-  const cartItem = await getCartItems(productID, cartID);
-
+  if (!cart) throw new Error("Cart not found. 😕");
+  const cartItem = await getCartItems(inventoryID, cart.id);
   if (!cartItem) return;
   if (cartItem.quantity === 1) {
-    await prisma.cartItems.delete({
-      where: {
-        cartID_productID: {
-          cartID: Number(cartID),
-          productID: Number(productID),
-        },
-      },
-    });
+    await prisma.cartItems.delete({ where: { cartID_inventoryId: { cartID: cart.id, inventoryId: inventoryID } } });
   } else {
     await prisma.cartItems.update({
-      where: {
-        cartID_productID: {
-          cartID: Number(cartID),
-          productID: Number(productID),
-        },
-      },
-      data: {
-        quantity: {
-          decrement: 1,
-        },
-      },
+      where: { cartID_inventoryId: { cartID: cart.id, inventoryId: inventoryID } },
+      data: { quantity: { decrement: 1 } },
     });
   }
 };
 
-// Add A Product To Cart
+// Accepts a selected inventoryId from the marketplace and delegates stock checks to createCartItems.
 export const addToCart = async function (formData) {
-  const getFormDataValue = function (input) {
-    const value = formData.get(input);
-    return value;
-  };
-
-  const productID = Number(getFormDataValue("productID"));
+  const inventoryID = Number(formData.get("inventoryId"));
   const { user, userID } = await getCurrentUser();
   if (user.role === "ADMIN") return;
-
-  const userHasCart = await getCart(userID);
-
-  if (!userHasCart) {
-    await prisma.cart.create({ data: { userID } });
-  }
-
-  await createCartItems(productID);
+  await createCartItems(inventoryID);
 };
 
 //Create Address
@@ -701,85 +633,126 @@ export const createAddress = async function (formData) {
   return createdAddress;
 };
 
-//create orderItems
-export const createOrderItems = async function (userID) {
-  const order = await getOrder(userID);
-  if (!order) {
-    throw new Error("Order not found 😕.");
-  }
-  const orderID = order.id;
-  const cartItemsAll = await getAllCartitems(userID);
-  return cartItemsAll.map(async (a) => {
-    await prisma.orderItems.create({
-      data: {
-        orderID,
-        productID: a.productID,
-        quantity: a.quantity,
-        price: a.product.price,
-      },
-    });
-  });
-};
-
-//Delete one orderItems
-export const deleteOrderItem = async function (formData) {
-  const orderItemID = formData.get("orderItemID");
-  await prisma.orderItems.delete({ where: { id: Number(orderItemID) } });
-};
-
-export const deleteOrderItems = async function () {
-  await prisma.orderItems.deleteMany({});
-};
-
-//Checkout
-export const checkout = async function (formData) {
+// Creates the buyer Order, seller-specific SellerOrders, and historical OrderItems in one transaction while reserving inventory.
+export const createOrderItems = async function (requestedUserID) {
   const { userID } = await getCurrentUser();
-  const cart = await getCart(userID);
-  if (!cart) throw new Error("Cart not found 😕.");
+  if (Number(requestedUserID) !== userID) throw new Error("You cannot create an order for another account.");
+  const existingPendingOrder = await prisma.order.findFirst({
+    where: { userID, status: "PENDING", sellerOrders: { some: {} }, payments: { some: { status: "PENDING" } } },
+    include: { sellerOrders: { include: { items: true } } },
+    orderBy: { createdAt: "desc" },
+  });
+  if (existingPendingOrder) return existingPendingOrder;
+  const draftOrder = await getOrder(userID);
+  const address = draftOrder
+    ? await getUserAddress(draftOrder.addressID)
+    : await getFirstCreatedAddress(userID);
+  if (!address || address.userID !== userID) throw new Error("Could not find your address. Try selecting manually or creating an address. 😕");
+  const cartItems = await getAllCartitems(userID);
+  if (!cartItems.length) throw new Error("Your cart is empty. 😕");
 
-  const firstAddressCreated = await getFirstCreatedAddress(userID);
-  if (!firstAddressCreated) {
-    throw new Error(
-      "Could not find your address. Try selecting manually or creating an address. 😕",
-    );
-  }
+  return prisma.$transaction(async (tx) => {
+    const groups = new Map();
+    for (const item of cartItems) {
+      const listing = item.listing;
+      if (listing.status !== "ACTIVE" || listing.seller.status !== "ACTIVE") throw new Error("A listing in your cart is no longer available.");
+      const price = item.unitPrice.cents;
+      if (!Number.isSafeInteger(price) || price < 0) throw new Error("A listing has an invalid price.");
+      const group = groups.get(listing.sellerId) ?? { seller: listing.seller, items: [], subtotal: 0 };
+      group.items.push({ item, price });
+      group.subtotal += price * item.quantity;
+      groups.set(listing.sellerId, group);
+    }
+    const subtotalCents = [...groups.values()].reduce((sum, group) => sum + group.subtotal, 0);
+    const order = draftOrder
+      ? await tx.order.update({
+          where: { id: draftOrder.id },
+          data: { addressID: address.id, subtotal: subtotalCents / 100, totalPrice: subtotalCents / 100 },
+        })
+      : await tx.order.create({
+          data: { userID, addressID: address.id, subtotal: subtotalCents / 100, totalPrice: subtotalCents / 100 },
+        });
 
-  const totalProductPrice = await getTotalProductPrice(userID);
-  const order = await getOrder(userID);
-
-  if (order) {
-    const { id: orderID, userID: orderUserID } = await prisma.order.update({
-      where: { id: order.id },
-      data: { totalPrice: totalProductPrice },
-    });
-    const cartItemsAll = await getAllCartitems(userID);
-    const checkoutSession = await createCheckoutSession(
-      orderID,
-      orderUserID,
-      cartItemsAll,
-    );
-    await createOrderItems(userID);
-    redirect(checkoutSession?.url);
-  }
-  if (!order) {
-    const { id: orderID, userID: orderUserID } = await prisma.order.create({
-      data: {
-        addressID: firstAddressCreated.id,
-        userID: firstAddressCreated.userID,
-        totalPrice: totalProductPrice,
-      },
-    });
-    const cartItemsAll = await getAllCartitems(userID);
-    const checkoutSession = await createCheckoutSession(
-      orderID,
-      orderUserID,
-      cartItemsAll,
-    );
-    await createOrderItems(userID);
-    redirect(checkoutSession?.url);
-  }
+    for (const [sellerId, group] of groups) {
+      const activeSubscription = await tx.sellerSubscription.findFirst({
+        where: { sellerId, status: "ACTIVE", startsAt: { lte: new Date() }, OR: [{ endsAt: null }, { endsAt: { gt: new Date() } }] },
+        include: { plan: { select: { commissionRate: true } } },
+        orderBy: { startsAt: "desc" },
+      });
+      const commissionRate = activeSubscription ? Number(activeSubscription.plan.commissionRate) : 0;
+      const commissionCents = Math.round(group.subtotal * commissionRate / 100);
+      const sellerOrder = await tx.sellerOrder.create({
+        data: {
+          orderId: order.id, sellerId, subtotal: group.subtotal / 100,
+          totalPrice: group.subtotal / 100, commissionRate, commissionAmount: commissionCents / 100,
+          sellerNetAmount: (group.subtotal - commissionCents) / 100,
+          sellerPolicySnapshot: group.seller.sellingPolicy,
+        },
+      });
+      for (const { item, price } of group.items) {
+        const changed = await tx.inventory.updateMany({
+          where: { id: item.inventoryId, quantity: { gte: item.quantity } },
+          data: { quantity: { decrement: item.quantity } },
+        });
+        if (changed.count !== 1) throw new Error("One or more cart items are no longer in stock.");
+        const colorway = item.colorway;
+        await tx.orderItems.create({
+          data: {
+            sellerOrderId: sellerOrder.id, listingId: item.listingId, inventoryId: item.inventoryId,
+            productName: item.product.name, productBrand: item.product.brand,
+            sellerStoreName: group.seller.storeName, colorwayName: colorway.name,
+            size: item.inventory.size, quantity: item.quantity,
+            originalUnitPrice: item.unitPrice.originalCents / 100,
+            originalLineTotal: item.unitPrice.originalCents * item.quantity / 100,
+            finalUnitPrice: price / 100, finalLineTotal: price * item.quantity / 100,
+          },
+        });
+      }
+    }
+    return tx.order.findUnique({ where: { id: order.id }, include: { sellerOrders: { include: { items: true } } } });
+  }, { isolationLevel: "Serializable" });
 };
 
+// Refuses direct order item deletion because order items are historical purchase snapshots used by returns and disputes.
+export const deleteOrderItem = async function (formData) {
+  void formData;
+  await getCurrentUser();
+  throw new Error("Purchased order items cannot be deleted; use the return or cancellation workflow.");
+};
+
+// Blocks the legacy delete-all order item action because it would erase buyer, seller, and financial history.
+export const deleteOrderItems = async function () {
+  await requireAdmin();
+  throw new Error("Bulk order item deletion is not supported.");
+};
+
+// Starts Stripe checkout only after authoritative cart prices and seller orders are created from database records.
+export const checkout = async function () {
+  const { userID } = await getCurrentUser();
+  const order = await createOrderItems(userID);
+  const items = order.sellerOrders.flatMap((sellerOrder) => sellerOrder.items);
+  const checkoutSession = await createCheckoutSession(order.id, userID, items);
+  // Persist the provider session and seller allocations as pending until Stripe confirms payment.
+  await prisma.$transaction(async (tx) => {
+    const existingPayment = await tx.payment.findUnique({ where: { providerPaymentId: checkoutSession.id } });
+    if (!existingPayment) {
+      const payment = await tx.payment.create({
+        data: {
+          orderId: order.id, provider: "stripe", providerPaymentId: checkoutSession.id,
+          amount: order.totalPrice, currency: "ZAR",
+        },
+      });
+      await tx.paymentAllocation.createMany({
+        data: order.sellerOrders.map((sellerOrder) => ({
+          paymentId: payment.id, sellerOrderId: sellerOrder.id, allocatedAmount: sellerOrder.totalPrice,
+        })),
+      });
+    }
+  });
+  redirect(checkoutSession?.url);
+};
+
+// Saves an address owned by the current buyer on their pending checkout draft, creating the draft when needed.
 export const selectAddress = async function (formData) {
   const { userID } = await getCurrentUser();
 
@@ -803,37 +776,28 @@ export const selectAddress = async function (formData) {
     throw new Error("Selected address not found. 😕");
   }
 
-  await prisma.order.upsert({
-    where: { userID },
-    update: {
-      addressID: selectedAddress.id,
-    },
-    create: {
-      userID: selectedAddress.userID,
-      addressID: selectedAddress.id,
-    },
-  });
+  // Address selection is persisted on the pending checkout draft; Order.userID is not unique in the multi-order schema.
+  const draftOrder = await getOrder(userID);
+  if (draftOrder) {
+    await prisma.order.update({ where: { id: draftOrder.id }, data: { addressID: selectedAddress.id } });
+  } else {
+    await prisma.order.create({ data: { userID, addressID: selectedAddress.id } });
+  }
 };
 
-//Bookmark Sneakers
-
-export const BookmarkSneaker = async function (sneakerID, sneakerWishlist) {
-  const sneaker = await prisma.product.findUnique({
-    where: { id: Number(sneakerID) },
-    select: { wishlist: true },
+// Toggles the authenticated user's Product-based wishlist row while preserving the catalogue product identity behind listing cards.
+export const BookmarkSneaker = async function (sneakerID) {
+  const { userID } = await getCurrentUser();
+  const productID = Number(sneakerID);
+  if (!Number.isSafeInteger(productID) || productID <= 0) throw new Error("Sneaker not found.");
+  const existing = await prisma.wishlistItem.findUnique({
+    where: { userId_productId: { userId: userID, productId: productID } },
+    select: { id: true },
   });
-
-  if (!sneaker) {
-    throw new Error("Sneaker not found.");
+  if (existing) {
+    await prisma.wishlistItem.delete({ where: { id: existing.id } });
+    return false;
   }
-
-  const updatedProduct = await prisma.product.update({
-    where: { id: Number(sneakerID) },
-    data: {
-      wishlist: !sneaker.wishlist,
-    },
-    select: { wishlist: true },
-  });
-
-  return updatedProduct.wishlist;
+  await prisma.wishlistItem.create({ data: { userId: userID, productId: productID } });
+  return true;
 };

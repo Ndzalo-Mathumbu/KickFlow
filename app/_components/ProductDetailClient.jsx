@@ -122,8 +122,10 @@ export default function ProductDetailClient({ product, relatedProducts = [] }) {
     [product.size],
   );
   const colors = useMemo(
-    () => [...new Set(String(product.color ?? "").split(/[\/|,]+/).map((color) => color.trim()).filter(Boolean))],
-    [product.color],
+    () => [...new Set((product.colorways?.length
+      ? product.colorways.map((colorway) => colorway.color || colorway.name)
+      : String(product.color ?? "").split(/[\/|,]+/)).map((color) => String(color).trim()).filter(Boolean))],
+    [product.color, product.colorways],
   );
   const [activeImage, setActiveImage] = useState(0);
   const [activeTab, setActiveTab] = useState("Description");
@@ -144,8 +146,9 @@ export default function ProductDetailClient({ product, relatedProducts = [] }) {
   const lowStock = !outOfStock && Number(product.numRemaining) > 0 && Number(product.numRemaining) <= 5;
   const accent = getSneakerAccentColor(selectedColor || product.color);
   const activeImageUrl = images[activeImage] ?? null;
-  const [fallbackImageUrl, setFallbackImageUrl] = useState(
+  const fallbackImageUrl = useMemo(
     () => images.find((_, index) => index !== activeImage) ?? null,
+    [images, activeImage],
   );
   const rating = Number(product.rate);
   const seededAverageRating = DEMO_PRODUCT_REVIEWS.reduce((total, review) => total + review.rating, 0) / DEMO_PRODUCT_REVIEWS.length;
@@ -222,22 +225,22 @@ export default function ProductDetailClient({ product, relatedProducts = [] }) {
     };
   }, [moveLightbox, zoomOpen]);
 
-  useEffect(() => {
-    if (product.videoUrl) return;
-    const otherImages = images.filter((_, index) => index !== activeImage);
-    if (!otherImages.length) {
-      setFallbackImageUrl(null);
-      return;
-    }
-    setFallbackImageUrl(otherImages[Math.floor(Math.random() * otherImages.length)]);
-  }, [activeImage, images, product.videoUrl]);
-
+  // Resolves the selected size and colorway to its Inventory row before invoking the existing cart action.
   const addCurrentProductToCart = async () => {
     if (cartBusy || outOfStock) return;
     setCartBusy(true);
     try {
       const formData = new FormData();
-      formData.set("productID", String(product.id));
+      if (product.inventoryOptions?.length) {
+        const selectedNumericSize = Number(String(selectedSize ?? "").replace(/^UK\s*/i, ""));
+        const inventory = product.inventoryOptions.find((option) =>
+          Number(option.size) === selectedNumericSize &&
+          (option.color === selectedColor || option.colorwayName === selectedColor) &&
+          option.quantity > 0,
+        );
+        if (!inventory) throw new Error("Choose an available color and size before adding this listing to your cart.");
+        formData.set("inventoryId", String(inventory.inventoryId));
+      }
       await addToCart(formData);
       window.dispatchEvent(new Event("kickflow:cart-updated"));
       SuccessAlert(`${product.name} added to your cart.`);
@@ -370,7 +373,7 @@ export default function ProductDetailClient({ product, relatedProducts = [] }) {
               {cartBusy ? "Adding…" : outOfStock ? "Out of Stock" : <><ShoppingBag className="mr-2 size-4" />Add to Cart</>}
             </Button>
             <div className="grid size-12 shrink-0 place-items-center rounded-xl border border-(--color-border) bg-(--color-surface-secondary) transition-colors hover:border-(--color-brand)/50 hover:bg-(--color-brand)/5" aria-label="Wishlist">
-              <BookmarkSneaker iconOnly sneakerID={product.id} sneakerWishlist={Boolean(product.wishlist)} className="size-5 text-(--color-text-primary)" containerClassName="flex size-full cursor-pointer items-center justify-center" />
+              <BookmarkSneaker iconOnly sneakerID={product.productId ?? product.id} sneakerWishlist={Boolean(product.wishlist)} className="size-5 text-(--color-text-primary)" containerClassName="flex size-full cursor-pointer items-center justify-center" />
             </div>
           </div>
 

@@ -27,6 +27,7 @@ export const authOptions = {
           type: `password`,
         },
       },
+      // Authenticates password users against User and checks the enum's explicit verified state.
       async authorize(credentials) {
         const newUser = await prisma.user.findUnique({
           where: { email: credentials.email },
@@ -38,7 +39,7 @@ export const authOptions = {
             avatar: true,
           },
         });
-        if (!newUser) {
+        if (!newUser?.password) {
           return null;
         }
         if (newUser) {
@@ -50,7 +51,8 @@ export const authOptions = {
             return null;
           }
           if (passwordCheck) {
-            const userEmailVerified = !!newUser.emailVerified;
+            // emailVerified is an enum; FALSE is truthy in JavaScript, so compare the schema value explicitly.
+            const userEmailVerified = newUser.emailVerified === "TRUE";
 
             if (!userEmailVerified) {
               return null;
