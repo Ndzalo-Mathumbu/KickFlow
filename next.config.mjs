@@ -11,6 +11,11 @@ const nextConfig = {
       },
       {
         protocol: "https",
+        hostname: "d2jbnrzqqvmej7.cloudfront.net",
+        pathname: "/**",
+      },
+      {
+        protocol: "https",
         hostname: "thefoschini.vtexassets.com",
         pathname: "/**",
       },

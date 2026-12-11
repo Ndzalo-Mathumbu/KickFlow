@@ -88,7 +88,10 @@ const NavLinks = function ({ mobileShop = false, headerRow = false, productDetai
   const activeRouteKey = desktopItems.find((item) =>
     pathname === item.href || pathname.startsWith(`${item.href}/`),
   )?.key ?? (pathname === "/cart" || pathname.startsWith("/cart/") ? "cart" : null);
-  const searchSupported = pathname !== "/";
+  const isCollectionsRoute =
+    pathname === "/collections" || pathname.startsWith("/collections/");
+  const isProductDetailRoute = pathname.startsWith("/shop/");
+  const searchSupported = !isCollectionsRoute && !isProductDetailRoute;
 
   // The pathname stays authoritative for active state; hover and focus reveal labels only.
   const isLabelVisible = useCallback((key) => {
