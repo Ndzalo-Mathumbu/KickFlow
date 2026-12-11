@@ -6,8 +6,14 @@ frontend:
         - npm ci
     build:
       commands:
-        # Make the Amplify-provided database URL available to Next.js SSR at runtime.
-        - printf '\nDATABASE_URL=%s\n' "$DATABASE_URL" >> .env.production
+        # Make Amplify-configured server and public env vars available to Next.js SSR at runtime.
+        - |
+          for var in DATABASE_URL NEXTAUTH_SECRET NEXTAUTH_URL GOOGLE_CLIENT_ID_KEY GOOGLE_CLIENT_SECRET_KEY RESEND_API_KEY STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET NEXT_PUBLIC_URL NEXT_PUBLIC_KICKFLOW_HERO_VIDEO NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY; do
+            val="$(printenv "$var" || true)"
+            if [ -n "$val" ]; then
+              printf '\n%s=%s\n' "$var" "$val" >> .env.production
+            fi
+          done
         - npm run build
   artifacts:
     baseDirectory: .next

@@ -1,5 +1,5 @@
 import { prisma } from "../../../_lib/data-service";
-import { stripe } from "../../../_lib/stripe";
+import { getStripeClient } from "../../../_lib/stripe";
 
 export const runtime = "nodejs";
 
@@ -10,6 +10,7 @@ export async function POST(req) {
   let event;
 
   try {
+    const stripe = getStripeClient();
     event = stripe.webhooks.constructEvent(body, sig, process.env.STRIPE_WEBHOOK_SECRET);
   } catch (error) {
     console.error("Stripe webhook signature verification failed:", error);

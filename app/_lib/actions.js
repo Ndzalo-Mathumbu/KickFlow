@@ -14,13 +14,12 @@ import {
   prisma,
 } from "./data-service";
 import { createCheckoutSession } from "./stripe";
-import { authOptions } from "../_lib/auth";
+import { authOptions, getSafeServerSession } from "../_lib/auth";
 import { getServerSession } from "next-auth";
 import z from "zod";
 import bcrypt from "bcryptjs";
 import { ResetPasswordEmail, VerifyEmail, WelcomeEmail } from "./email";
 import { addMinutes } from "date-fns";
-import { SuccessAlert } from "../_components/Notifications";
 
 // Resolves the authenticated database user for actions and rejects expired sessions or deleted accounts.
 const getCurrentUser = async function () {
@@ -50,32 +49,37 @@ const requireAdmin = async function () {
 
 // Give the navbar real account and cart data without adding a second API endpoint.
 export const getNavigationData = async function () {
-  const session = await getServerSession(authOptions);
+  const session = await getSafeServerSession();
   const userID = Number(session?.user?.id);
   if (!Number.isInteger(userID)) return { user: null, cartCount: 0 };
 
-  const user = await prisma.user.findUnique({
-    where: { id: userID },
-    select: { name: true, email: true, avatar: true },
-  });
-  if (!user) return { user: null, cartCount: 0 };
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: userID },
+      select: { name: true, email: true, avatar: true },
+    });
+    if (!user) return { user: null, cartCount: 0 };
 
-  // Prefer the profile's saved avatar, then use the provider image carried by the session.
-  const navigationUser = {
-    ...user,
-    email: user.email || session?.user?.email || null,
-    avatar: user.avatar || session?.user?.image || null,
-  };
+    // Prefer the profile's saved avatar, then use the provider image carried by the session.
+    const navigationUser = {
+      ...user,
+      email: user.email || session?.user?.email || null,
+      avatar: user.avatar || session?.user?.image || null,
+    };
 
-  const cart = await getCart(userID);
-  if (!cart) return { user: navigationUser, cartCount: 0 };
+    const cart = await getCart(userID);
+    if (!cart) return { user: navigationUser, cartCount: 0 };
 
-  const cartQuantity = await prisma.cartItems.aggregate({
-    where: { cartID: cart.id },
-    _sum: { quantity: true },
-  });
+    const cartQuantity = await prisma.cartItems.aggregate({
+      where: { cartID: cart.id },
+      _sum: { quantity: true },
+    });
 
-  return { user: navigationUser, cartCount: cartQuantity._sum.quantity ?? 0 };
+    return { user: navigationUser, cartCount: cartQuantity._sum.quantity ?? 0 };
+  } catch (error) {
+    console.error("Unable to load navigation account and cart data:", error);
+    return { user: null, cartCount: 0 };
+  }
 };
 
 // Updates the signed-in user's profile fields without granting or changing roles from a self-service action.

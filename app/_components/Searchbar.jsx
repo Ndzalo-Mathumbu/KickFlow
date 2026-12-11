@@ -4,6 +4,7 @@ import { SearchIcon } from "lucide-react";
 import Image from "next/image";
 import BookmarkSneaker from "./Bookmark";
 import { useEffect, useState } from "react";
+import { shouldUnoptimizeImage } from "../_lib/sneaker-card-utils";
 
 const Search = function ({
   useAutocomplete = false,
@@ -117,12 +118,15 @@ const Search = function ({
                         className="border-b-2 border-(--color-border-strong) py-2 px-5 hover:scale-105 hover:bg-(--color-border-strong) transition-all duration-200 ease-in-out cursor-pointer"
                       >
                         <div className="flex gap-4 items-center w-full">
-                          <Image
-                            alt={`${sneaker.name} IMG`}
-                            src={sneaker.image.at(0)}
-                            width={30}
-                            height={28}
-                          />
+                          {sneaker.image?.at(0) ? (
+                            <Image
+                              alt={`${sneaker.name} IMG`}
+                              src={sneaker.image.at(0)}
+                              width={30}
+                              height={28}
+                              unoptimized={shouldUnoptimizeImage(sneaker.image.at(0))}
+                            />
+                          ) : null}
                           {useSidebarSearchbars
                             ? sneaker[sidebarAccordionName]
                             : sneaker.name}

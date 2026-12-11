@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation";
-import { getServerSession } from "next-auth";
 import { getProduct, getProducts } from "../_lib/data-service";
-import { authOptions } from "../_lib/auth";
+import { getSafeServerSession } from "../_lib/auth";
 import ProductDetailClient from "./ProductDetailClient";
 
 // Loads one active seller listing plus public related listings, using normalized listing and catalogue relations instead of removed Product inventory fields.
@@ -9,7 +8,7 @@ const ProductPageDetails = async function ({ productUrl }) {
   const shoeID = String(productUrl ?? "").match(/^(\d+)(?:-|$)/)?.[1];
   const productID = Number(shoeID);
   if (!Number.isSafeInteger(productID) || productID <= 0) notFound();
-  const session = await getServerSession(authOptions);
+  const session = await getSafeServerSession();
   const userID = Number(session?.user?.id);
   const currentUserID = Number.isSafeInteger(userID) ? userID : undefined;
 

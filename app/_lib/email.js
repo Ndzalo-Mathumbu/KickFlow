@@ -1,8 +1,20 @@
-import Link from "next/link";
 import { Resend } from "resend";
-const resend = new Resend(process.env.RESEND_API_KEY);
+
+let resendClient = null;
+
+function getResendClient() {
+  if (!resendClient) {
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) {
+      throw new Error("RESEND_API_KEY is not configured.");
+    }
+    resendClient = new Resend(apiKey);
+  }
+  return resendClient;
+}
 
 export async function WelcomeEmail(userEmail, userName) {
+  const resend = getResendClient();
   const { data, error } = await resend.emails.send({
     from: "KickFlow <onboarding@resend.dev>",
     to: userEmail,
@@ -16,6 +28,7 @@ export async function WelcomeEmail(userEmail, userName) {
 }
 
 export async function VerifyEmail(userEmail, userName, token) {
+  const resend = getResendClient();
   const { data, error } = await resend.emails.send({
     from: "KickFlow <onboarding@resend.dev>",
     to: userEmail,
@@ -43,6 +56,7 @@ export async function VerifyEmail(userEmail, userName, token) {
 }
 
 export async function ResetPasswordEmail(userEmail, userName, token, userID) {
+  const resend = getResendClient();
   const { data, error } = await resend.emails.send({
     from: "KickFlow <onboarding@resend.dev>",
     to: userEmail,

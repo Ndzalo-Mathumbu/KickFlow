@@ -1,8 +1,17 @@
 import Stripe from "stripe";
 
-export const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+let stripeClient = null;
 
-console.log(!!process.env.STRIPE_SECRET_KEY);
+export function getStripeClient() {
+  if (!stripeClient) {
+    const secretKey = process.env.STRIPE_SECRET_KEY;
+    if (!secretKey) {
+      throw new Error("STRIPE_SECRET_KEY is not configured.");
+    }
+    stripeClient = new Stripe(secretKey);
+  }
+  return stripeClient;
+}
 
 // Creates Stripe line items from server-calculated OrderItems snapshots and tags the session for verified webhook reconciliation.
 export const createCheckoutSession = async (
@@ -10,6 +19,7 @@ export const createCheckoutSession = async (
   orderUserID,
   cartItemsAll,
 ) => {
+  const stripe = getStripeClient();
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
 

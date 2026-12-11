@@ -177,6 +177,7 @@ const Sidebar = memo(function Sidebar({
       } catch (error) {
         if (error.name !== "AbortError") {
           console.error("Failed to load shop catalogue facets", error);
+          setStoreLoading(false);
         }
       } finally {
         if (!controller.signal.aborted) setIsLoading(false);
@@ -185,7 +186,7 @@ const Sidebar = memo(function Sidebar({
 
     loadCatalogueFacets();
     return () => controller.abort();
-  }, [setSneakers]);
+  }, [setSneakers, setStoreLoading]);
 
   // Load visible shop listings whenever active filter query params change, cancelling stale requests.
   useEffect(() => {

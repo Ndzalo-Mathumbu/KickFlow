@@ -1,18 +1,16 @@
 import GoogleProvider from "next-auth/providers/google";
-// import Providers from "next-auth/providers";
+import { getServerSession } from "next-auth";
 import { prisma } from "./data-service";
-import { signOut } from "next-auth/react";
 import { WelcomeEmail } from "./email";
 import Credentials from "next-auth/providers/credentials";
-import { ErrorAlert, SuccessAlert } from "../_components/Notifications";
-import { redirect } from "next/navigation";
 import bcrypt from "bcryptjs";
 
 export const authOptions = {
+  secret: process.env.NEXTAUTH_SECRET,
   providers: [
     GoogleProvider({
-      clientId: process.env.GOOGLE_CLIENT_ID_KEY,
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET_KEY,
+      clientId: process.env.GOOGLE_CLIENT_ID_KEY ?? "",
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET_KEY ?? "",
     }),
     Credentials({
       name: `Credentials`,
@@ -87,7 +85,11 @@ export const authOptions = {
               welcomeMessage: "Welcome to KickFlow 🎉. Thanks for signing up!",
             },
           });
-          await WelcomeEmail(newUserTwo.email, newUserTwo.name);
+          try {
+            await WelcomeEmail(newUserTwo.email, newUserTwo.name);
+          } catch (error) {
+            console.error("Unable to send welcome email:", error);
+          }
 
           token.id = newUserTwo.id;
         } else {
@@ -105,3 +107,13 @@ export const authOptions = {
     },
   },
 };
+
+// Reads the current NextAuth session without breaking public storefront routes if auth env vars or cookies are invalid.
+export async function getSafeServerSession() {
+  try {
+    return await getServerSession(authOptions);
+  } catch (error) {
+    console.error("Unable to resolve server session:", error);
+    return null;
+  }
+}

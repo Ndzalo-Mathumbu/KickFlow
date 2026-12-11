@@ -64,6 +64,7 @@ const Home = function () {
             <Image
               src={ConverseLogoWhite}
               fill
+              sizes="(max-width: 640px) 144px, (max-width: 1024px) 192px, 256px"
               quality={100}
               className="object-cover"
               alt="converseLogo"
@@ -73,6 +74,7 @@ const Home = function () {
             <Image
               src={PumaLogoWhite}
               fill
+              sizes="(max-width: 640px) 144px, (max-width: 1024px) 192px, 256px"
               quality={100}
               className="object-cover"
               alt="pumaLogo"
@@ -82,6 +84,7 @@ const Home = function () {
             <Image
               src={NikeLogoWhite}
               fill
+              sizes="(max-width: 640px) 144px, (max-width: 1024px) 192px, 256px"
               quality={100}
               className="object-contain"
               alt="nikeLogo"
@@ -91,6 +94,7 @@ const Home = function () {
             <Image
               src={NewBLogoWhite}
               fill
+              sizes="(max-width: 640px) 144px, (max-width: 1024px) 192px, 256px"
               quality={100}
               className="object-cover"
               alt="newBalanceLogo"
@@ -100,6 +104,7 @@ const Home = function () {
             <Image
               src={AdidasLogoWhite}
               fill
+              sizes="(max-width: 640px) 144px, (max-width: 1024px) 192px, 256px"
               quality={100}
               className="object-cover"
               alt="adidasLogo"
@@ -110,6 +115,7 @@ const Home = function () {
             <Image
               src={ConverseLogoWhite}
               fill
+              sizes="(max-width: 640px) 144px, (max-width: 1024px) 192px, 256px"
               quality={100}
               className="object-cover"
               alt="converseLogo"
@@ -119,6 +125,7 @@ const Home = function () {
             <Image
               src={PumaLogoWhite}
               fill
+              sizes="(max-width: 640px) 144px, (max-width: 1024px) 192px, 256px"
               quality={100}
               className="object-cover"
               alt="pumaLogo"
@@ -128,6 +135,7 @@ const Home = function () {
             <Image
               src={NikeLogoWhite}
               fill
+              sizes="(max-width: 640px) 144px, (max-width: 1024px) 192px, 256px"
               quality={100}
               className="object-contain"
               alt="nikeLogo"
@@ -137,6 +145,7 @@ const Home = function () {
             <Image
               src={NewBLogoWhite}
               fill
+              sizes="(max-width: 640px) 144px, (max-width: 1024px) 192px, 256px"
               quality={100}
               className="object-cover"
               alt="newBalanceLogo"
@@ -146,6 +155,7 @@ const Home = function () {
             <Image
               src={AdidasLogoWhite}
               fill
+              sizes="(max-width: 640px) 144px, (max-width: 1024px) 192px, 256px"
               quality={100}
               className="object-cover"
               alt="adidasLogo"

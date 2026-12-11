@@ -102,7 +102,11 @@ console.log('pressed')
   }, []);
 
   const handleImageRef = useCallback((node) => {
-    if (node && node.complete && node.naturalWidth > 0 && currentImageSrc) {
+    if (!node || !node.complete || !currentImageSrc) return;
+    if (node.naturalWidth > 0) {
+      markImageLoaded(currentImageSrc);
+    } else {
+      setErrorUrls((prev) => (prev[currentImageSrc] ? prev : { ...prev, [currentImageSrc]: true }));
       markImageLoaded(currentImageSrc);
     }
   }, [currentImageSrc, markImageLoaded]);
