@@ -1,4 +1,4 @@
-import { prisma } from "../../../_lib/data-service";
+import { prisma, syncListingStockStatus } from "../../../_lib/data-service";
 import { getStripeClient } from "../../../_lib/stripe";
 
 export const runtime = "nodejs";
@@ -56,10 +56,15 @@ export async function POST(req) {
           await tx.payment.update({ where: { id: payment.id }, data: { status: "CANCELLED" } });
           const order = await tx.order.findUnique({ where: { id: orderID }, include: { sellerOrders: { include: { items: true } } } });
           if (!order || order.status !== "PENDING") return;
+          const affectedListingIds = new Set();
           for (const sellerOrder of order.sellerOrders) {
             for (const item of sellerOrder.items) {
               await tx.inventory.update({ where: { id: item.inventoryId }, data: { quantity: { increment: item.quantity } } });
+              affectedListingIds.add(item.listingId);
             }
+          }
+          for (const listingId of affectedListingIds) {
+            await syncListingStockStatus(tx, listingId);
           }
           await tx.sellerOrder.updateMany({ where: { orderId: orderID, status: "PENDING" }, data: { status: "CANCELLED" } });
           await tx.order.update({ where: { id: orderID }, data: { status: "CANCELLED" } });

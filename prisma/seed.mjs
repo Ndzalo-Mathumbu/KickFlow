@@ -640,6 +640,158 @@ async function seedUsersSellersAndSubscriptions(passwordHash, plansByCode) {
   };
 }
 
+const SELLER_CONDITION_NOTES = {
+  "sole-district":
+    "Brand new deadstock pair inspected in Sandton. Unworn uppers, clean midsoles, factory lacing intact, shipped double-boxed.",
+  "cape-kicks-collective":
+    "Deadstock pair verified through Cape Kicks Collective's multi-point authenticity and stitching check in Woodstock.",
+  "durban-sole-exchange":
+    "Brand new unworn pair from Durban Sole Exchange. Inspected for canvas/suede finish, eyelets, and sole uniformity prior to dispatch.",
+  "pretoria-trail-vault":
+    "Brand new authorised-stockist pair stored in climate-controlled Pretoria vault. Factory tags attached with zero try-on wear.",
+  "jozi-heat-supply":
+    "Unworn deadstock pair curated at Jozi Heat Supply (Rosebank). Verified label, insole stamp, and midsole glue seams before shipping.",
+};
+
+function deriveListingMetadata(sellerSlug, brand, category) {
+  const normalizedBrand = String(brand ?? "").toLowerCase();
+  const normalizedCategory = String(category ?? "").toLowerCase();
+
+  let sizingNotes = "True to UK size — order your regular sneaker size.";
+  if (normalizedBrand === "converse") {
+    sizingNotes = "Runs half a size large — consider sizing down 0.5 UK for a snug fit.";
+  } else if (normalizedBrand === "timberland" && normalizedCategory === "boots") {
+    sizingNotes = "Roomy boot fit — consider sizing down 0.5 UK unless wearing thick socks.";
+  } else if (normalizedCategory === "football boots") {
+    sizingNotes = "Snug athletic fit — order your regular UK size, or go up 0.5 UK for wider feet.";
+  } else if (normalizedBrand === "asics" || normalizedBrand === "new balance") {
+    sizingNotes = "True to UK size with supportive midfoot lockdown and cushioned forefoot.";
+  }
+
+  return {
+    conditionNotes:
+      SELLER_CONDITION_NOTES[sellerSlug] ??
+      "Brand new unworn pair inspected before dispatch.",
+    sizingNotes,
+    boxIncluded: true,
+  };
+}
+
+function normalizeCatalogKey(brand, name) {
+  const cleanBrand = String(brand ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  let cleanName = String(name ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (cleanBrand && cleanName.startsWith(`${cleanBrand} `)) {
+    cleanName = cleanName.slice(cleanBrand.length + 1).trim();
+  }
+  if (cleanBrand === "timberland" && cleanName === "6-inch premium waterproof boot") {
+    cleanName = "6-inch premium boot";
+  }
+  return `${cleanBrand}::${cleanName}`;
+}
+
+async function consolidateDuplicateCatalogProducts() {
+  const allProducts = await prisma.product.findMany({
+    include: { colorways: true, listings: true, reviews: true, wishlistItems: true },
+    orderBy: { id: "asc" },
+  });
+
+  const groups = new Map();
+  for (const product of allProducts) {
+    const key = normalizeCatalogKey(product.brand, product.name);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(product);
+  }
+
+  for (const [, group] of groups) {
+    if (group.length < 2) continue;
+    // Prefer the lowest-ID product that already has reviews or listings as the canonical parent.
+    const sorted = [...group].sort((a, b) => {
+      const scoreA = a.reviews.length * 10 + a.listings.length;
+      const scoreB = b.reviews.length * 10 + b.listings.length;
+      return scoreB - scoreA || a.id - b.id;
+    });
+    const canonical = sorted[0];
+    const duplicates = sorted.slice(1);
+
+    for (const dup of duplicates) {
+      await prisma.$transaction(async (tx) => {
+        if (!canonical.modelNumber && dup.modelNumber) {
+          await tx.product.update({
+            where: { id: canonical.id },
+            data: { modelNumber: dup.modelNumber },
+          });
+          canonical.modelNumber = dup.modelNumber;
+        }
+
+        const canonicalColorways = await tx.productColorway.findMany({
+          where: { productId: canonical.id },
+        });
+        const cwByName = new Map(
+          canonicalColorways.map((cw) => [cw.name.trim().toLowerCase(), cw]),
+        );
+
+        for (const dupCw of dup.colorways) {
+          const existingCanonicalCw = cwByName.get(dupCw.name.trim().toLowerCase());
+          if (existingCanonicalCw) {
+            const dupLcs = await tx.listingColorway.findMany({
+              where: { productColorwayId: dupCw.id },
+            });
+            for (const lc of dupLcs) {
+              const conflict = await tx.listingColorway.findUnique({
+                where: {
+                  listingId_productColorwayId: {
+                    listingId: lc.listingId,
+                    productColorwayId: existingCanonicalCw.id,
+                  },
+                },
+              });
+              if (!conflict) {
+                await tx.listingColorway.update({
+                  where: { id: lc.id },
+                  data: { productColorwayId: existingCanonicalCw.id },
+                });
+              }
+            }
+            await tx.productColorway.delete({ where: { id: dupCw.id } });
+          } else {
+            const moved = await tx.productColorway.update({
+              where: { id: dupCw.id },
+              data: { productId: canonical.id },
+            });
+            cwByName.set(moved.name.trim().toLowerCase(), moved);
+          }
+        }
+
+        await tx.listing.updateMany({
+          where: { productId: dup.id },
+          data: { productId: canonical.id },
+        });
+
+        await tx.productReview.updateMany({
+          where: { productId: dup.id },
+          data: { productId: canonical.id },
+        });
+
+        for (const wl of dup.wishlistItems) {
+          const existingWl = await tx.wishlistItem.findUnique({
+            where: { userId_productId: { userId: wl.userId, productId: canonical.id } },
+          });
+          if (existingWl) {
+            await tx.wishlistItem.delete({ where: { id: wl.id } });
+          } else {
+            await tx.wishlistItem.update({
+              where: { id: wl.id },
+              data: { productId: canonical.id },
+            });
+          }
+        }
+
+        await tx.product.delete({ where: { id: dup.id } });
+      });
+    }
+  }
+}
+
 async function seedCatalogueListingsAndMedia(sellersBySlug) {
   const productsByKey = {};
   const colorwaysBySlug = {};
@@ -755,9 +907,17 @@ async function seedCatalogueListingsAndMedia(sellersBySlug) {
         const seller = sellersBySlug[spec.sellerSlug];
         const listingStatus =
           spec.numRemaining > 0 ? ListingStatus.ACTIVE : ListingStatus.SOLD_OUT;
+        const listingMeta = deriveListingMetadata(
+          spec.sellerSlug,
+          shoe.brand,
+          shoe.category,
+        );
         const listingData = {
           price: spec.price,
           description: spec.description,
+          conditionNotes: listingMeta.conditionNotes,
+          sizingNotes: listingMeta.sizingNotes,
+          boxIncluded: listingMeta.boxIncluded,
           sale: spec.sale,
           discount: spec.discount,
           saleStartsAt: spec.saleStartsAt,
@@ -2777,10 +2937,17 @@ async function seedMultiColorwayCatalogueModels(sellersBySlug) {
   // 3. Upsert/create the 10 primary multi-colourway Listings + 2 competing Jozi Heat Supply listings.
   const existingListings = await prisma.listing.findMany({
     where: { productId: { in: modelProductIds } },
+    include: { colorways: { include: { productColorway: true } } },
   });
-  const listingBySellerAndProduct = new Map(
-    existingListings.map((l) => [`${l.sellerId}::${l.productId}`, l]),
-  );
+  const findModelListing = (sellerId, productId, colorwayNames) => {
+    const targetNames = new Set(colorwayNames);
+    return existingListings.find(
+      (l) =>
+        l.sellerId === sellerId &&
+        l.productId === productId &&
+        l.colorways.some((c) => targetNames.has(c.productColorway.name)),
+    );
+  };
 
   const modelBySlug = new Map(SUPPLIED_CATALOGUE_MODELS.map((m) => [m.slug, m]));
   const combinedListingSpecs = [
@@ -2817,12 +2984,22 @@ async function seedMultiColorwayCatalogueModels(sellersBySlug) {
         const product = productsByKey.get(
           `${spec.sourceModel.brand}::${spec.sourceModel.model}`,
         );
-        const existing = listingBySellerAndProduct.get(
-          `${spec.seller.id}::${product.id}`,
+        const existing = findModelListing(
+          spec.seller.id,
+          product.id,
+          spec.colorwayNames,
+        );
+        const listingMeta = deriveListingMetadata(
+          spec.seller.storeSlug,
+          spec.sourceModel.brand,
+          spec.sourceModel.category,
         );
         const data = {
           price: spec.price,
           description: spec.description,
+          conditionNotes: listingMeta.conditionNotes,
+          sizingNotes: listingMeta.sizingNotes,
+          boxIncluded: listingMeta.boxIncluded,
           sale: false,
           discount: 0,
           saleStartsAt: null,
@@ -2926,7 +3103,8 @@ async function main() {
   console.log("Starting KickFlow comprehensive database seed...");
 
   await cleanupPreviousMinimalStubSeed();
-  console.log(`[1/8] Checked prior minimal stub records (${elapsed()})`);
+  await consolidateDuplicateCatalogProducts();
+  console.log(`[1/8] Checked prior minimal stub records & consolidated duplicate products (${elapsed()})`);
 
   const passwordHash = await bcrypt.hash(DEV_SYNTHETIC_PASSWORD, 10);
   const plansByCode = await seedSellerPlans();

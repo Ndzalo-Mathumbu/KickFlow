@@ -40,6 +40,8 @@ model User {
   productRequests   ProductRequest[]
   notifications     Notification[]
   disputes          Dispute[]
+  buyerMessages     SellerMessage[]    @relation("BuyerMessages")
+  sentMessages      SellerMessage[]    @relation("SentMessages")
 }
 
 // ======================================================
@@ -86,6 +88,7 @@ model Seller {
   listingBoosts   ListingBoost[]
   bundleDiscounts BundleDiscount[]
   productRequests ProductRequest[]
+  messages        SellerMessage[]
 
   @@index([status])
   @@index([verificationStatus])
@@ -141,8 +144,11 @@ model Listing {
   sellerId  Int
   productId Int
 
-  price       Decimal @db.Decimal(10, 2)
-  description String  @db.Text
+  price          Decimal  @db.Decimal(10, 2)
+  description    String   @db.Text
+  conditionNotes String?  @db.Text
+  sizingNotes    String?
+  boxIncluded    Boolean?
 
   sale         Boolean   @default(false)
   discount     Int       @default(0)
@@ -164,6 +170,7 @@ model Listing {
   coupons          CouponListing[]
   boosts           ListingBoost[]
   bundleDiscounts  BundleDiscountListing[]
+  messages         SellerMessage[]
 
   @@index([sellerId])
   @@index([productId])
@@ -994,6 +1001,29 @@ model Notification {
 
   @@index([userId, readAt])
   @@index([createdAt])
+}
+
+// ======================================================
+// BUYER-SELLER MESSAGING
+// ======================================================
+
+model SellerMessage {
+  id        Int      @id @default(autoincrement())
+  listingId Int
+  sellerId  Int
+  buyerId   Int
+  senderId  Int
+  body      String   @db.Text
+
+  createdAt DateTime @default(now())
+
+  listing Listing @relation(fields: [listingId], references: [id])
+  seller  Seller  @relation(fields: [sellerId], references: [id])
+  buyer   User    @relation("BuyerMessages", fields: [buyerId], references: [id])
+  sender  User    @relation("SentMessages", fields: [senderId], references: [id])
+
+  @@index([listingId, buyerId, createdAt])
+  @@index([sellerId, createdAt])
 }
 
 // ======================================================

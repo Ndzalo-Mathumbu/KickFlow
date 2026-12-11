@@ -482,6 +482,28 @@ export function shouldUnoptimizeImage(src) {
 }
 
 /**
+ * Builds a clean, URL-safe slug for sneaker product detail URLs.
+ */
+export function slugifySneakerName(name) {
+  return String(name ?? "sneaker")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "sneaker";
+}
+
+/**
+ * Builds a PDP link that preserves the active colorway and matching seller listing.
+ */
+export function buildSneakerDetailHref(item, activeSlide = null) {
+  const listingId = activeSlide?.listingId ?? item?.listingId ?? item?.id;
+  const slug = slugifySneakerName(item?.name);
+  const colorwayId = activeSlide?.productColorwayId ?? item?.primaryColorwayId ?? null;
+  const query = colorwayId ? `?colorway=${encodeURIComponent(colorwayId)}` : "";
+  return `/shop/${listingId}-${slug}${query}`;
+}
+
+/**
  * Determines whether the sneaker is out of stock based on KickFlow product fields.
  */
 export function isSneakerOutOfStock(product) {

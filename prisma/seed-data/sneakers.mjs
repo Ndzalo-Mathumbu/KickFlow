@@ -1671,4 +1671,15 @@ export const COMPETING_SELLER_LISTINGS = [
     description:
       "All-black New Balance 5030 retro runner available from Jozi Heat Supply — brand new in box with verified authenticity check.",
   },
+  {
+    slug: "jozi-heat-converse-chuck-taylor-throwback-low-grey",
+    sourceSlug: "converse-chuck-taylor-throwback-low-grey",
+    sellerSlug: "jozi-heat-supply",
+    price: 1749,
+    sale: false,
+    discount: 0,
+    numRemaining: 10,
+    description:
+      "Classic Grey Converse Chuck Taylor All Star Throwback Low stocked at Jozi Heat Supply in Rosebank — unworn deadstock with original box.",
+  },
 ];

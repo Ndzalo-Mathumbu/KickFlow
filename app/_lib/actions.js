@@ -11,7 +11,10 @@ import {
   getTotalProductPrice,
   getUser,
   getUserAddress,
+  isValidMediaUrl,
+  MAX_EXTRA_PHOTOS,
   prisma,
+  syncListingStockStatus,
 } from "./data-service";
 import { createCheckoutSession } from "./stripe";
 import { authOptions, getSafeServerSession } from "../_lib/auth";
@@ -693,12 +696,14 @@ export const createOrderItems = async function (requestedUserID) {
           sellerPolicySnapshot: group.seller.sellingPolicy,
         },
       });
+      const affectedListingIds = new Set();
       for (const { item, price } of group.items) {
         const changed = await tx.inventory.updateMany({
           where: { id: item.inventoryId, quantity: { gte: item.quantity } },
           data: { quantity: { decrement: item.quantity } },
         });
         if (changed.count !== 1) throw new Error("One or more cart items are no longer in stock.");
+        affectedListingIds.add(item.listingId);
         const colorway = item.colorway;
         await tx.orderItems.create({
           data: {
@@ -711,6 +716,9 @@ export const createOrderItems = async function (requestedUserID) {
             finalUnitPrice: price / 100, finalLineTotal: price * item.quantity / 100,
           },
         });
+      }
+      for (const listingId of affectedListingIds) {
+        await syncListingStockStatus(tx, listingId);
       }
     }
     return tx.order.findUnique({ where: { id: order.id }, include: { sellerOrders: { include: { items: true } } } });
@@ -804,4 +812,281 @@ export const BookmarkSneaker = async function (sneakerID) {
   }
   await prisma.wishlistItem.create({ data: { userId: userID, productId: productID } });
   return true;
+};
+
+// Marks a return request COMPLETED in a serializable transaction and increments inventory stock back to the seller's listing.
+export const completeReturnRequest = async function (returnRequestId) {
+  const { user, userID } = await getCurrentUser();
+  const id = Number(returnRequestId);
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw new Error("Invalid return request ID.");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const returnRequest = await tx.returnRequest.findUnique({
+      where: { id },
+      include: {
+        orderItem: {
+          include: {
+            sellerOrder: { include: { seller: { select: { id: true, userId: true } } } },
+          },
+        },
+      },
+    });
+    if (!returnRequest) throw new Error("Return request not found.");
+
+    const isSellerOwner = returnRequest.orderItem.sellerOrder.seller.userId === userID;
+    if (user.role !== "ADMIN" && !isSellerOwner) {
+      throw new Error("Only the listing seller or an administrator can complete this return.");
+    }
+
+    const updated = await tx.returnRequest.updateMany({
+      where: { id, status: { notIn: ["COMPLETED", "REJECTED"] } },
+      data: { status: "COMPLETED", completedAt: new Date() },
+    });
+    if (updated.count !== 1) {
+      throw new Error("This return request has already been completed or rejected.");
+    }
+
+    const inventory = await tx.inventory.update({
+      where: { id: returnRequest.orderItem.inventoryId },
+      data: { quantity: { increment: returnRequest.quantity } },
+    });
+    const listing = await syncListingStockStatus(tx, returnRequest.orderItem.listingId);
+
+    return {
+      returnRequestId: id,
+      inventoryId: inventory.id,
+      newQuantity: inventory.quantity,
+      listingStatus: listing?.status ?? null,
+    };
+  }, { isolationLevel: "Serializable" });
+};
+
+// Allows the authenticated seller (or admin) to restock units on an existing size or add new UK size stock to a listing colorway.
+export const restockListingInventory = async function (formData) {
+  const { user, userID } = await getCurrentUser();
+  const inventoryId = Number(formData.get("inventoryId"));
+  const listingColorwayId = Number(formData.get("listingColorwayId"));
+  const size = Number(formData.get("size"));
+  const quantityDelta = Number(formData.get("quantityDelta") ?? formData.get("quantity"));
+
+  if (!Number.isInteger(quantityDelta) || quantityDelta <= 0) {
+    throw new Error("Restock quantity must be a positive whole number.");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    let targetListingId = null;
+    let updatedInventory = null;
+
+    if (Number.isSafeInteger(inventoryId) && inventoryId > 0) {
+      const existing = await tx.inventory.findUnique({
+        where: { id: inventoryId },
+        include: {
+          listingColorway: {
+            include: { listing: { include: { seller: { select: { userId: true } } } } },
+          },
+        },
+      });
+      if (!existing) throw new Error("Inventory record not found.");
+      const isOwner = existing.listingColorway.listing.seller.userId === userID;
+      if (user.role !== "ADMIN" && !isOwner) {
+        throw new Error("You do not have permission to restock this listing.");
+      }
+      targetListingId = existing.listingColorway.listingId;
+      updatedInventory = await tx.inventory.update({
+        where: { id: inventoryId },
+        data: { quantity: { increment: quantityDelta } },
+      });
+    } else if (Number.isSafeInteger(listingColorwayId) && listingColorwayId > 0 && Number.isFinite(size) && size > 0) {
+      const lc = await tx.listingColorway.findUnique({
+        where: { id: listingColorwayId },
+        include: { listing: { include: { seller: { select: { userId: true } } } } },
+      });
+      if (!lc) throw new Error("Listing colorway not found.");
+      const isOwner = lc.listing.seller.userId === userID;
+      if (user.role !== "ADMIN" && !isOwner) {
+        throw new Error("You do not have permission to restock this listing.");
+      }
+      targetListingId = lc.listingId;
+      updatedInventory = await tx.inventory.upsert({
+        where: { listingColorwayId_size: { listingColorwayId, size } },
+        update: { quantity: { increment: quantityDelta } },
+        create: { listingColorwayId, size, quantity: quantityDelta },
+      });
+    } else {
+      throw new Error("Provide either an inventoryId or a valid listingColorwayId and UK size.");
+    }
+
+    const listing = await syncListingStockStatus(tx, targetListingId);
+    return {
+      inventoryId: updatedInventory.id,
+      size: Number(updatedInventory.size),
+      newQuantity: updatedInventory.quantity,
+      listingStatus: listing?.status ?? null,
+    };
+  }, { isolationLevel: "Serializable" });
+};
+
+// Enforces a hard maximum of 4 extra photos (ListingAdditionalImage) per listing during seller uploads.
+export const uploadListingExtraPhotos = async function (formData) {
+  const { user, userID } = await getCurrentUser();
+  const listingId = Number(formData.get("listingId"));
+  if (!Number.isSafeInteger(listingId) || listingId <= 0) {
+    throw new Error("A valid listingId is required.");
+  }
+
+  const rawUrls = formData.getAll("urls").map((value) => String(value ?? "").trim()).filter(Boolean);
+  const rawAlts = formData.getAll("altTexts").map((value) => String(value ?? "").trim());
+  if (rawUrls.length === 0) {
+    throw new Error("Please provide at least one extra photo URL.");
+  }
+  if (rawUrls.length > MAX_EXTRA_PHOTOS) {
+    throw new Error(`A seller can upload a maximum of ${MAX_EXTRA_PHOTOS} extra photos per listing.`);
+  }
+  if (rawUrls.some((url) => !isValidMediaUrl(url))) {
+    throw new Error("All extra photo URLs must be valid image URLs.");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const listing = await tx.listing.findUnique({
+      where: { id: listingId },
+      include: {
+        seller: { select: { userId: true } },
+        additionalImages: { orderBy: { sortOrder: "asc" } },
+      },
+    });
+    if (!listing) throw new Error("Listing not found.");
+    if (user.role !== "ADMIN" && listing.seller.userId !== userID) {
+      throw new Error("You do not have permission to upload photos for this listing.");
+    }
+
+    const existingCount = listing.additionalImages.length;
+    if (existingCount + rawUrls.length > MAX_EXTRA_PHOTOS) {
+      const remaining = Math.max(0, MAX_EXTRA_PHOTOS - existingCount);
+      throw new Error(
+        `Maximum of ${MAX_EXTRA_PHOTOS} extra photos allowed per listing (${remaining} slot${remaining === 1 ? "" : "s"} remaining).`,
+      );
+    }
+
+    const created = [];
+    for (let index = 0; index < rawUrls.length; index += 1) {
+      const sortOrder = existingCount + index;
+      const row = await tx.listingAdditionalImage.create({
+        data: {
+          listingId,
+          storageKey: `kickflow/listings/${listingId}/extra/${Date.now()}-${crypto.randomUUID()}`,
+          url: rawUrls[index],
+          altText: rawAlts[index] || null,
+          sortOrder,
+        },
+      });
+      created.push({ id: row.id, url: row.url, altText: row.altText, sortOrder: row.sortOrder });
+    }
+    return { listingId, photos: created };
+  }, { isolationLevel: "Serializable" });
+};
+
+// Loads the signed-in buyer's persisted chat thread with a specific listing's seller.
+export const getListingChatMessages = async function (listingId) {
+  const session = await getSafeServerSession();
+  const userID = Number(session?.user?.id);
+  const id = Number(listingId);
+
+  if (!Number.isInteger(userID)) {
+    return { authenticated: false, messages: [] };
+  }
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    return { authenticated: true, messages: [] };
+  }
+
+  const messages = await prisma.sellerMessage.findMany({
+    where: { listingId: id, buyerId: userID },
+    orderBy: { createdAt: "asc" },
+    include: {
+      sender: { select: { id: true, name: true } },
+    },
+  });
+
+  return {
+    authenticated: true,
+    currentUserId: userID,
+    messages: messages.map((msg) => ({
+      id: msg.id,
+      body: msg.body,
+      senderId: msg.senderId,
+      senderName: msg.sender?.name ?? "User",
+      isCurrentUser: msg.senderId === userID,
+      createdAt: msg.createdAt.toISOString(),
+    })),
+  };
+};
+
+// Sends a real buyer message to a specific listing's seller, persisted in SellerMessage with a seller notification.
+export const sendSellerMessage = async function (formData) {
+  const { user, userID } = await getCurrentUser();
+  const listingId = Number(formData.get("listingId"));
+  const body = String(formData.get("message") ?? "").trim();
+
+  if (!Number.isSafeInteger(listingId) || listingId <= 0) {
+    throw new Error("A valid listing is required to message the seller.");
+  }
+  if (!body) {
+    throw new Error("Please enter a message before sending.");
+  }
+  if (body.length > 2000) {
+    throw new Error("Messages must be 2000 characters or fewer.");
+  }
+
+  const listing = await prisma.listing.findFirst({
+    where: { id: listingId, seller: { status: "ACTIVE" } },
+    include: {
+      product: { select: { name: true } },
+      seller: { select: { id: true, userId: true, storeName: true } },
+    },
+  });
+  if (!listing) {
+    throw new Error("Listing not found or seller is unavailable.");
+  }
+  if (listing.seller.userId === userID) {
+    throw new Error("You cannot start a buyer chat on your own listing.");
+  }
+
+  const saved = await prisma.$transaction(async (tx) => {
+    const message = await tx.sellerMessage.create({
+      data: {
+        listingId: listing.id,
+        sellerId: listing.seller.id,
+        buyerId: userID,
+        senderId: userID,
+        body,
+      },
+    });
+
+    await tx.notification.create({
+      data: {
+        userId: listing.seller.userId,
+        type: "GENERAL",
+        title: `New message from ${user.name} about ${listing.product.name}`,
+        message: body.slice(0, 240),
+        metadata: {
+          listingId: listing.id,
+          sellerId: listing.seller.id,
+          buyerId: userID,
+          messageId: message.id,
+        },
+      },
+    });
+
+    return message;
+  });
+
+  return {
+    id: saved.id,
+    body: saved.body,
+    senderId: saved.senderId,
+    senderName: user.name,
+    isCurrentUser: true,
+    createdAt: saved.createdAt.toISOString(),
+  };
 };

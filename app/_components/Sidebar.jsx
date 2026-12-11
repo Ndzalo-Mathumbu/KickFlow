@@ -229,12 +229,20 @@ const Sidebar = memo(function Sidebar({
       .flatMap((item) => (Array.isArray(item.size) ? item.size : []))
       .sort((a, b) => a - b);
 
+    const sneakerColours = sneaker
+      .flatMap((item) =>
+        Array.isArray(item.colorways) && item.colorways.length > 0
+          ? item.colorways.map((cw) => cw.color || cw.name)
+          : [item.color],
+      )
+      .filter(Boolean);
+
     return {
-      brands: [...new Set(sneaker.map((a) => a.brand))],
-      categories: [...new Set(sneaker.map((a) => a.category))],
-      colour: [...new Set(sneaker.map((a) => a.color))],
+      brands: [...new Set(sneaker.map((a) => a.brand).filter(Boolean))],
+      categories: [...new Set(sneaker.map((a) => a.category).filter(Boolean))],
+      colour: [...new Set(sneakerColours)],
       size: [...new Set(sneakerSizes)],
-      availability: [...new Set(sneaker.map((a) => a.stock))],
+      availability: [...new Set(sneaker.map((a) => a.stock).filter(Boolean))],
     };
   }, [sneaker]);
 

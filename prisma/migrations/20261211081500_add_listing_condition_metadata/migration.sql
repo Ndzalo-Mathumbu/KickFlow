@@ -1,0 +1,4 @@
+-- AlterTable
+ALTER TABLE "Listing" ADD COLUMN IF NOT EXISTS "conditionNotes" TEXT,
+ADD COLUMN IF NOT EXISTS "sizingNotes" TEXT,
+ADD COLUMN IF NOT EXISTS "boxIncluded" BOOLEAN;

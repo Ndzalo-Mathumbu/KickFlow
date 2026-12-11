@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addToCart } from "@/app/_lib/actions";
 import {
+  buildSneakerDetailHref,
   formatZarPrice,
   getSneakerAccentColor,
   getSneakerDotPalette,
@@ -65,6 +66,8 @@ console.log('pressed')
 
       return {
         url,
+        listingId: matchedColorway?.listingId ?? item.listingId ?? item.id,
+        productColorwayId: matchedColorway?.productColorwayId ?? item.primaryColorwayId ?? null,
         palette: getSneakerDotPalette(colorwayMeta),
         accentColor: getSneakerAccentColor(
           [colorwayMeta.color, colorwayMeta.name].filter(Boolean).join(" "),
@@ -151,7 +154,15 @@ console.log('pressed')
     try {
       if (onAddToCart) { await onAddToCart(item); }
       else {
-        const inventory = item.inventoryOptions?.find((option) => option.quantity > 0);
+        const currentSlide = slides[safeSlideIndex] ?? null;
+        const inventory =
+          item.inventoryOptions?.find(
+            (option) =>
+              option.quantity > 0 &&
+              currentSlide?.productColorwayId &&
+              option.productColorwayId === currentSlide.productColorwayId,
+          ) ??
+          item.inventoryOptions?.find((option) => option.quantity > 0);
         if (!inventory) throw new Error("Choose an available size and colorway.");
         const fd = new FormData();
         fd.set("inventoryId", String(inventory.inventoryId));
@@ -179,8 +190,7 @@ console.log('pressed')
       className={cn("group relative flex h-full flex-col gap-1.5 transition-all duration-300 ease-out hover:-translate-y-0.5 hover:shadow-[0_14px_34px_-14px_rgba(0,0,0,0.45)]", className)}
     >
       {/* Media stage — overflow-hidden clips the zoom so it never bleeds to neighbours */}
-      <div onClick={()=>router.push(`/shop/${item.id}-${item.name.toLowerCase().replace(' ',"-")}`)
-}  className="relative aspect-[4/3] w-full shrink-0 overflow-hidden rounded-xl bg-[#f4f4f6] shadow-[0_8px_22px_-16px_rgba(0,0,0,0.45)]"
+      <div onClick={() => router.push(buildSneakerDetailHref(item, activeSlide))} className="relative aspect-[4/3] w-full shrink-0 cursor-pointer overflow-hidden rounded-xl bg-[#f4f4f6] shadow-[0_8px_22px_-16px_rgba(0,0,0,0.45)]"
         onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,rgba(255,255,255,0.65)_0%,rgba(228,228,233,0.55)_100%)]" />
 
@@ -191,8 +201,8 @@ console.log('pressed')
           </div>
         ) : null}
 
-        {/* Bookmark — icon only by default, wishlist label slides in on hover via GSAP */}
-        <div className="absolute top-3 right-3 z-10 flex items-center rounded-lg border-0 bg-neutral-950/75 backdrop-blur-md transition-all duration-200 hover:bg-neutral-950/88 px-2 py-1"
+        {/* Bookmark — hidden by default, revealed smoothly on card hover/focus */}
+        <div className="pointer-events-none absolute top-3 right-3 z-10 flex items-center rounded-lg border-0 bg-neutral-950/75 px-2 py-1 opacity-0 backdrop-blur-md transition-all duration-200 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 hover:bg-neutral-950/88"
           onClick={(e) => e.stopPropagation()}>
           <BookmarkSneaker
             containerClassName="flex items-center justify-center cursor-pointer"
@@ -268,7 +278,7 @@ console.log('pressed')
             className="absolute right-1.5 top-1/2 z-10 -translate-y-1/2 flex size-8 items-center justify-center rounded-full bg-transparent text-(--color-brand) opacity-0 transition-all duration-200 group-hover:opacity-100 hover:scale-110 hover:text-(--color-brand-hover) focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--color-brand)">
             <ChevronRight className="size-5 drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]" strokeWidth={2.75} />
           </button>
-          <div className={cn("absolute left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/25 px-2 py-1 backdrop-blur-[2px]", outOfStock ? "bottom-8" : "bottom-3")}>
+          <div className={cn("pointer-events-none absolute left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/25 px-2 py-1 opacity-0 backdrop-blur-[2px] transition-opacity duration-200 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100", outOfStock ? "bottom-8" : "bottom-3")}>
             {slides.map((slide, i) => {
               const isActive = i === safeSlideIndex;
               // Use the active slide's colorway palette (or per-slide colorway when slides represent distinct variants)
@@ -300,8 +310,7 @@ console.log('pressed')
       </div>
 
       {/* The information panel is a separate surface; the parent gap exposes the page background. */}
-      <div onClick={()=>router.push(`/shop/${item.id}-${item.name.toLowerCase().replace(' ',"-")}`)
-}  className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-(--color-border) bg-(--color-surface-secondary) shadow-[0_8px_22px_-18px_rgba(0,0,0,0.5)]">
+      <div onClick={() => router.push(buildSneakerDetailHref(item, activeSlide))} className="flex min-w-0 flex-1 cursor-pointer flex-col overflow-hidden rounded-xl border border-(--color-border) bg-(--color-surface-secondary) shadow-[0_8px_22px_-18px_rgba(0,0,0,0.5)]">
       <div className="flex flex-1 flex-col gap-2.5 p-4 sm:p-5">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px]">
           <span className="min-w-0 flex-1 truncate font-semibold uppercase text-(--color-text-muted)">{item.brand||"KickFlow"}</span>

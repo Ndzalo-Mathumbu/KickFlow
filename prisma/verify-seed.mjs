@@ -153,11 +153,13 @@ async function verify() {
   let modelMatches = 0;
   const modelErrs = [];
   for (const model of SUPPLIED_CATALOGUE_MODELS) {
+    const expectedNames = new Set(model.colorways.map((cw) => cw.name));
     const match = listings.find(
       (l) =>
         l.seller.storeSlug === model.sellerSlug &&
         l.product.brand === model.brand &&
-        l.product.name === model.model,
+        l.product.name === model.model &&
+        l.colorways.some((c) => expectedNames.has(c.productColorway.name)),
     );
     if (!match) {
       modelErrs.push(`Missing listing for ${model.slug}`);
@@ -186,17 +188,25 @@ async function verify() {
   }
 
   // Multi-seller shared Product check
-  const expectedCompetingCount =
-    COMPETING_SELLER_LISTINGS.length + COMPETING_CATALOGUE_MODEL_LISTINGS.length;
+  const expectedCompetingProducts = new Set([
+    ...COMPETING_SELLER_LISTINGS.map((c) => {
+      const s = SUPPLIED_SNEAKERS.find((item) => item.slug === c.sourceSlug);
+      return `${s.brand}::${s.name}`;
+    }),
+    ...COMPETING_CATALOGUE_MODEL_LISTINGS.map((c) => {
+      const m = SUPPLIED_CATALOGUE_MODELS.find((item) => item.slug === c.sourceSlug);
+      return `${m.brand}::${m.model}`;
+    }),
+  ]);
   const multiSellerProducts = new Set(
     listings
       .filter((l) => l.seller.storeSlug === "jozi-heat-supply")
       .map((l) => l.productId),
   );
-  if (multiSellerProducts.size === expectedCompetingCount) {
-    pass("Multi-seller shared catalogue products", `${expectedCompetingCount} competing Jozi Heat Supply listings reference existing canonical Products without duplication`);
+  if (multiSellerProducts.size === expectedCompetingProducts.size) {
+    pass("Multi-seller shared catalogue products", `${expectedCompetingProducts.size} competing Jozi Heat Supply listings reference existing canonical Products without duplication`);
   } else {
-    fail("Multi-seller shared catalogue products", `Expected ${expectedCompetingCount}, found ${multiSellerProducts.size}`);
+    fail("Multi-seller shared catalogue products", `Expected ${expectedCompetingProducts.size}, found ${multiSellerProducts.size}`);
   }
 
   // SellerPlan maxActiveListings enforcement check

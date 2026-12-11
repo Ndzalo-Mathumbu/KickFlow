@@ -302,7 +302,7 @@ export const SUPPLIED_CATALOGUE_MODELS = [
     slug: "timberland-6-inch-premium-waterproof-boot",
     sellerSlug: "pretoria-trail-vault",
     brand: "Timberland",
-    model: "6-Inch Premium Waterproof Boot",
+    model: "Timberland 6-Inch Premium Boot",
     category: "Boots",
     basePrice: 3499.0,
     modelPrefix: "TB01006",
