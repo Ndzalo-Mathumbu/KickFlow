@@ -226,6 +226,16 @@
   background: var(--color-text-disabled);
 }
 
+/* Completely hides visible scrollbars while preserving smooth scrolling */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Keep the label reveal independent of competing Tailwind transitions. */
 .nav-roll-label {
   display: inline-block;

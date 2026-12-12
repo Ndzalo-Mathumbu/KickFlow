@@ -628,11 +628,13 @@ export const getCartItems = async function (inventoryID, cartID) {
   });
 };
 
-// Retrieves each cart item through Inventory → ListingColorway → Listing and its catalogue and seller records.
+// Retrieves each cart item through Inventory → ListingColorway → Listing and its catalogue, media, wishlist, and seller records.
 export const getAllCartitems = async function (userID) {
-  const cart = await getCart(userID);
+  const numericUserId = Number(userID);
+  const cart = await getCart(numericUserId);
   if (!cart) return [];
 
+  const now = new Date();
   const items = await prisma.cartItems.findMany({
     where: { cartID: cart.id },
     include: {
@@ -641,10 +643,46 @@ export const getAllCartitems = async function (userID) {
           listingColorway: {
             include: {
               productColorway: true,
+              images: { orderBy: [{ type: "asc" }, { sortOrder: "asc" }] },
               listing: {
                 include: {
-                  product: true,
-                  seller: { select: { id: true, storeName: true, status: true } },
+                  product: {
+                    include: {
+                      wishlistItems: {
+                        where: { userId: numericUserId },
+                        select: { id: true },
+                      },
+                    },
+                  },
+                  additionalImages: { orderBy: { sortOrder: "asc" } },
+                  seller: {
+                    select: {
+                      id: true,
+                      storeName: true,
+                      storeSlug: true,
+                      logo: true,
+                      status: true,
+                      sellingPolicy: true,
+                      subscriptions: {
+                        where: {
+                          status: "ACTIVE",
+                          startsAt: { lte: now },
+                          OR: [{ endsAt: null }, { endsAt: { gt: now } }],
+                        },
+                        include: {
+                          plan: {
+                            select: {
+                              code: true,
+                              name: true,
+                              commissionRate: true,
+                            },
+                          },
+                        },
+                        orderBy: { startsAt: "desc" },
+                        take: 1,
+                      },
+                    },
+                  },
                 },
               },
             },
@@ -658,6 +696,11 @@ export const getAllCartitems = async function (userID) {
   return items.map((item) => {
     const listingColorway = item.inventory.listingColorway;
     const listing = listingColorway.listing;
+    const sortedImages = sortImageRecords(listingColorway.images ?? []);
+    const imageUrls = [
+      ...sortedImages.map((img) => img.url).filter(isValidMediaUrl),
+      ...(listing.additionalImages ?? []).map((img) => img.url).filter(isValidMediaUrl),
+    ];
     return {
       ...item,
       listingId: listing.id,
@@ -666,9 +709,21 @@ export const getAllCartitems = async function (userID) {
       listing,
       seller: listing.seller,
       colorway: listingColorway.productColorway,
+      images: sortedImages,
+      imageUrls,
+      primaryImage: imageUrls[0] ?? null,
+      isWishlisted: Boolean(listing.product.wishlistItems?.length),
       inventory: item.inventory,
       unitPrice: getListingUnitPrice(listing),
     };
+  });
+};
+
+// Returns all delivery addresses owned by the authenticated user ordered with the earliest first.
+export const getUserAddresses = async function (userID) {
+  return prisma.address.findMany({
+    where: { userID: Number(userID) },
+    orderBy: { createdAt: "asc" },
   });
 };
 
@@ -789,17 +844,20 @@ export const getReturnedUnitsCount = async function () {
 };
 
 // Converts a listing's Decimal price and configured percentage sale into exact cents for cart and checkout calculations.
-function getListingUnitPrice(listing) {
+export function getListingUnitPrice(listing) {
   const baseCents = Math.round(Number(listing.price) * 100);
   if (!Number.isSafeInteger(baseCents) || baseCents < 0) throw new Error("Listing has an invalid price.");
   const now = new Date();
   const saleIsCurrent = listing.sale && (!listing.saleStartsAt || listing.saleStartsAt <= now) && (!listing.saleEndsAt || listing.saleEndsAt >= now);
-  if (!saleIsCurrent) return { cents: baseCents, originalCents: baseCents };
+  if (!saleIsCurrent) return { cents: baseCents, originalCents: baseCents, discountPercent: 0, isOnSale: false };
   if (!Number.isInteger(listing.discount) || listing.discount < 0 || listing.discount > 100) {
     throw new Error("Listing has an invalid discount.");
   }
+  const discountedCents = Math.round((baseCents * (100 - listing.discount)) / 100);
   return {
-    cents: Math.round(baseCents * (100 - listing.discount) / 100),
+    cents: discountedCents,
     originalCents: baseCents,
+    discountPercent: listing.discount,
+    isOnSale: listing.discount > 0 && discountedCents < baseCents,
   };
 }

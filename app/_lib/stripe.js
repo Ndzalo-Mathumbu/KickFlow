@@ -25,19 +25,36 @@ export const createCheckoutSession = async (
 
     payment_method_types: ["card"],
 
-    line_items: cartItemsAll.map((item) => ({
-      quantity: Number(item.quantity),
+    line_items: cartItemsAll.map((item) => {
+      const qty = Math.max(1, Number(item.quantity) || 1);
+      const lineTotalCents = Math.round(Number(item.finalLineTotal ?? Number(item.finalUnitPrice) * qty) * 100);
+      const unitCents = Math.round(Number(item.finalUnitPrice) * 100);
 
-      price_data: {
-        currency: "ZAR",
+      // Keep Stripe session.amount_total identical to Order.totalPrice to the exact cent even when a coupon splits unevenly across qty > 1.
+      if (unitCents * qty === lineTotalCents) {
+        return {
+          quantity: qty,
+          price_data: {
+            currency: "ZAR",
+            unit_amount: unitCents,
+            product_data: {
+              name: item.productName,
+            },
+          },
+        };
+      }
 
-      unit_amount: Math.round(Number(item.finalUnitPrice) * 100),
-
-        product_data: {
-          name: item.productName,
+      return {
+        quantity: 1,
+        price_data: {
+          currency: "ZAR",
+          unit_amount: lineTotalCents,
+          product_data: {
+            name: `${item.productName} (x${qty})`,
+          },
         },
-      },
-    })),
+      };
+    }),
 
     metadata: {
       orderID: String(orderID),

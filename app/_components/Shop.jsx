@@ -308,7 +308,7 @@ const Shop = function () {
   const activeEdgeCount = edgeFilters.count || numFilters;
 
   return (
-    <section className="mt-4 sm:mt-6 min-w-0 w-full pb-24 lg:pb-10">
+    <section className="mt-6 sm:mt-8 lg:mt-6 min-w-0 w-full pb-24 lg:pb-10">
       {edgeOpen && (
         <button
           type="button"

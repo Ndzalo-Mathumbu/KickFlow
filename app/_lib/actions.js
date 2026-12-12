@@ -17,6 +17,17 @@ import {
   syncListingStockStatus,
 } from "./data-service";
 import { createCheckoutSession } from "./stripe";
+import {
+  allocateSellerCouponDiscountToItems,
+  buildCartSnapshot,
+  normalizeCouponCode,
+  validateCouponForSellerItems,
+} from "./cart-service";
+import {
+  cartAddressSchema,
+  extractZodFieldErrors,
+  promoCodeSchema,
+} from "./cart-validation";
 import { authOptions, getSafeServerSession } from "../_lib/auth";
 import { getServerSession } from "next-auth";
 import z from "zod";
@@ -640,16 +651,19 @@ export const createAddress = async function (formData) {
   return createdAddress;
 };
 
-// Creates the buyer Order, seller-specific SellerOrders, and historical OrderItems in one transaction while reserving inventory.
-export const createOrderItems = async function (requestedUserID) {
+// Creates the buyer Order, seller-specific SellerOrders, CouponRedemptions, and historical OrderItems in one transaction while reserving inventory.
+export const createOrderItems = async function (requestedUserID, appliedCouponCodes = []) {
   const { userID } = await getCurrentUser();
   if (Number(requestedUserID) !== userID) throw new Error("You cannot create an order for another account.");
+  const normalizedCoupons = [
+    ...new Set((Array.isArray(appliedCouponCodes) ? appliedCouponCodes : []).map(normalizeCouponCode).filter(Boolean)),
+  ];
   const existingPendingOrder = await prisma.order.findFirst({
     where: { userID, status: "PENDING", sellerOrders: { some: {} }, payments: { some: { status: "PENDING" } } },
     include: { sellerOrders: { include: { items: true } } },
     orderBy: { createdAt: "desc" },
   });
-  if (existingPendingOrder) return existingPendingOrder;
+  if (existingPendingOrder && normalizedCoupons.length === 0) return existingPendingOrder;
   const draftOrder = await getOrder(userID);
   const address = draftOrder
     ? await getUserAddress(draftOrder.addressID)
@@ -665,37 +679,114 @@ export const createOrderItems = async function (requestedUserID) {
       if (listing.status !== "ACTIVE" || listing.seller.status !== "ACTIVE") throw new Error("A listing in your cart is no longer available.");
       const price = item.unitPrice.cents;
       if (!Number.isSafeInteger(price) || price < 0) throw new Error("A listing has an invalid price.");
-      const group = groups.get(listing.sellerId) ?? { seller: listing.seller, items: [], subtotal: 0 };
-      group.items.push({ item, price });
+      const group = groups.get(listing.sellerId) ?? {
+        sellerId: listing.sellerId,
+        seller: listing.seller,
+        items: [],
+        subtotal: 0,
+      };
+      group.items.push({
+        item,
+        price,
+        listingId: item.listingId,
+        inventoryId: item.inventoryId,
+        lineTotalCents: price * item.quantity,
+      });
       group.subtotal += price * item.quantity;
       groups.set(listing.sellerId, group);
     }
+
+    // Revalidate all seller-specific coupons server-side inside the transaction before creating orders.
+    const now = new Date();
+    const couponsBySeller = new Map();
+    for (const code of normalizedCoupons) {
+      const validation = await validateCouponForSellerItems({
+        rawCode: code,
+        sellerGroupsById: groups,
+        userID,
+        now,
+        tx,
+      });
+      if (!validation.ok) {
+        throw new Error(validation.error);
+      }
+      couponsBySeller.set(validation.coupon.sellerId, validation.coupon);
+    }
+
     const subtotalCents = [...groups.values()].reduce((sum, group) => sum + group.subtotal, 0);
+    const totalCouponDiscountCents = [...couponsBySeller.values()].reduce(
+      (sum, coupon) => sum + coupon.discountCents,
+      0,
+    );
+    const finalOrderTotalCents = Math.max(0, subtotalCents - totalCouponDiscountCents);
+
     const order = draftOrder
       ? await tx.order.update({
           where: { id: draftOrder.id },
-          data: { addressID: address.id, subtotal: subtotalCents / 100, totalPrice: subtotalCents / 100 },
+          data: {
+            addressID: address.id,
+            subtotal: subtotalCents / 100,
+            discountTotal: totalCouponDiscountCents / 100,
+            totalPrice: finalOrderTotalCents / 100,
+          },
         })
       : await tx.order.create({
-          data: { userID, addressID: address.id, subtotal: subtotalCents / 100, totalPrice: subtotalCents / 100 },
+          data: {
+            userID,
+            addressID: address.id,
+            subtotal: subtotalCents / 100,
+            discountTotal: totalCouponDiscountCents / 100,
+            totalPrice: finalOrderTotalCents / 100,
+          },
         });
 
     for (const [sellerId, group] of groups) {
       const activeSubscription = await tx.sellerSubscription.findFirst({
-        where: { sellerId, status: "ACTIVE", startsAt: { lte: new Date() }, OR: [{ endsAt: null }, { endsAt: { gt: new Date() } }] },
+        where: { sellerId, status: "ACTIVE", startsAt: { lte: now }, OR: [{ endsAt: null }, { endsAt: { gt: now } }] },
         include: { plan: { select: { commissionRate: true } } },
         orderBy: { startsAt: "desc" },
       });
+      const sellerCoupon = couponsBySeller.get(sellerId) ?? null;
+      const sellerCouponDiscountCents = sellerCoupon ? sellerCoupon.discountCents : 0;
+      const sellerPayableCents = Math.max(0, group.subtotal - sellerCouponDiscountCents);
       const commissionRate = activeSubscription ? Number(activeSubscription.plan.commissionRate) : 0;
-      const commissionCents = Math.round(group.subtotal * commissionRate / 100);
+      const commissionCents = Math.round((sellerPayableCents * commissionRate) / 100);
+      const sellerNetCents = Math.max(0, sellerPayableCents - commissionCents);
+
       const sellerOrder = await tx.sellerOrder.create({
         data: {
-          orderId: order.id, sellerId, subtotal: group.subtotal / 100,
-          totalPrice: group.subtotal / 100, commissionRate, commissionAmount: commissionCents / 100,
-          sellerNetAmount: (group.subtotal - commissionCents) / 100,
+          orderId: order.id,
+          sellerId,
+          subtotal: group.subtotal / 100,
+          couponDiscount: sellerCouponDiscountCents / 100,
+          totalPrice: sellerPayableCents / 100,
+          commissionRate,
+          commissionAmount: commissionCents / 100,
+          sellerNetAmount: sellerNetCents / 100,
           sellerPolicySnapshot: group.seller.sellingPolicy,
         },
       });
+
+      if (sellerCoupon) {
+        await tx.couponRedemption.create({
+          data: {
+            couponId: sellerCoupon.id,
+            userId: userID,
+            sellerOrderId: sellerOrder.id,
+            discountAmount: sellerCouponDiscountCents / 100,
+          },
+        });
+      }
+
+      const eligibleListingSet = new Set(sellerCoupon?.eligibleListingIds ?? []);
+      const eligibleLines = sellerCoupon
+        ? group.items.filter((entry) => eligibleListingSet.has(entry.listingId))
+        : [];
+      const couponAllocations = allocateSellerCouponDiscountToItems(
+        eligibleLines,
+        sellerCouponDiscountCents,
+      );
+
       const affectedListingIds = new Set();
       for (const { item, price } of group.items) {
         const changed = await tx.inventory.updateMany({
@@ -705,15 +796,26 @@ export const createOrderItems = async function (requestedUserID) {
         if (changed.count !== 1) throw new Error("One or more cart items are no longer in stock.");
         affectedListingIds.add(item.listingId);
         const colorway = item.colorway;
+        const itemCouponDiscountCents = couponAllocations.get(item.inventoryId) ?? 0;
+        const finalLineTotalCents = Math.max(0, price * item.quantity - itemCouponDiscountCents);
+        const finalUnitPriceCents = Math.round(finalLineTotalCents / item.quantity);
+
         await tx.orderItems.create({
           data: {
-            sellerOrderId: sellerOrder.id, listingId: item.listingId, inventoryId: item.inventoryId,
-            productName: item.product.name, productBrand: item.product.brand,
-            sellerStoreName: group.seller.storeName, colorwayName: colorway.name,
-            size: item.inventory.size, quantity: item.quantity,
+            sellerOrderId: sellerOrder.id,
+            listingId: item.listingId,
+            inventoryId: item.inventoryId,
+            productName: item.product.name,
+            productBrand: item.product.brand,
+            sellerStoreName: group.seller.storeName,
+            colorwayName: colorway.name,
+            size: item.inventory.size,
+            quantity: item.quantity,
             originalUnitPrice: item.unitPrice.originalCents / 100,
-            originalLineTotal: item.unitPrice.originalCents * item.quantity / 100,
-            finalUnitPrice: price / 100, finalLineTotal: price * item.quantity / 100,
+            originalLineTotal: (item.unitPrice.originalCents * item.quantity) / 100,
+            couponDiscount: itemCouponDiscountCents / 100,
+            finalUnitPrice: finalUnitPriceCents / 100,
+            finalLineTotal: finalLineTotalCents / 100,
           },
         });
       }
@@ -738,10 +840,10 @@ export const deleteOrderItems = async function () {
   throw new Error("Bulk order item deletion is not supported.");
 };
 
-// Starts Stripe checkout only after authoritative cart prices and seller orders are created from database records.
-export const checkout = async function () {
+// Starts Stripe checkout only after authoritative cart prices, seller coupons, and seller orders are created from database records.
+export const checkout = async function (appliedCouponCodes = []) {
   const { userID } = await getCurrentUser();
-  const order = await createOrderItems(userID);
+  const order = await createOrderItems(userID, appliedCouponCodes);
   const items = order.sellerOrders.flatMap((sellerOrder) => sellerOrder.items);
   const checkoutSession = await createCheckoutSession(order.id, userID, items);
   // Persist the provider session and seller allocations as pending until Stripe confirms payment.
@@ -762,6 +864,339 @@ export const checkout = async function () {
     }
   });
   redirect(checkoutSession?.url);
+};
+
+// Returns the authenticated user's latest server-calculated cart snapshot without a full page reload.
+export const getCartSnapshotAction = async function (appliedCouponCodes = []) {
+  const { userID } = await getCurrentUser();
+  return buildCartSnapshot(userID, appliedCouponCodes);
+};
+
+// Updates an authenticated buyer's cart item quantity with strict server-side stock checks and returns the refreshed snapshot.
+export const updateCartItemQuantity = async function (
+  inventoryID,
+  nextQuantity,
+  appliedCouponCodes = [],
+) {
+  const { userID } = await getCurrentUser();
+  const invId = Number(inventoryID);
+  const qty = Number(nextQuantity);
+
+  if (!Number.isSafeInteger(invId) || invId <= 0) {
+    return { ok: false, error: "Invalid cart item." };
+  }
+  if (!Number.isSafeInteger(qty) || qty < 0) {
+    return { ok: false, error: "Quantity must be a positive whole number." };
+  }
+
+  const cart = await getCart(userID);
+  if (!cart) {
+    return { ok: false, error: "Cart not found." };
+  }
+
+  const existingItem = await getCartItems(invId, cart.id);
+  if (!existingItem) {
+    const snapshot = await buildCartSnapshot(userID, appliedCouponCodes);
+    return { ok: false, error: "Item is no longer in your cart.", snapshot };
+  }
+
+  if (qty === 0) {
+    await prisma.cartItems.delete({
+      where: { cartID_inventoryId: { cartID: cart.id, inventoryId: invId } },
+    });
+    const snapshot = await buildCartSnapshot(userID, appliedCouponCodes);
+    return { ok: true, removed: true, snapshot };
+  }
+
+  const inventory = await prisma.inventory.findFirst({
+    where: {
+      id: invId,
+      listingColorway: { listing: { status: "ACTIVE", seller: { status: "ACTIVE" } } },
+    },
+    select: { id: true, quantity: true },
+  });
+
+  if (!inventory || inventory.quantity <= 0) {
+    const snapshot = await buildCartSnapshot(userID, appliedCouponCodes);
+    return {
+      ok: false,
+      error: "This sneaker size is currently out of stock.",
+      snapshot,
+    };
+  }
+
+  if (qty > inventory.quantity) {
+    const snapshot = await buildCartSnapshot(userID, appliedCouponCodes);
+    return {
+      ok: false,
+      error: `Only ${inventory.quantity} ${inventory.quantity === 1 ? "pair" : "pairs"} available in this size.`,
+      snapshot,
+    };
+  }
+
+  await prisma.cartItems.update({
+    where: { cartID_inventoryId: { cartID: cart.id, inventoryId: invId } },
+    data: { quantity: qty },
+  });
+
+  const snapshot = await buildCartSnapshot(userID, appliedCouponCodes);
+  return { ok: true, snapshot };
+};
+
+// Removes a single CartItems record belonging to the authenticated buyer without affecting Inventory, Listing, or Product rows.
+export const removeCartItem = async function (inventoryID, appliedCouponCodes = []) {
+  const { userID } = await getCurrentUser();
+  const invId = Number(inventoryID);
+  if (!Number.isSafeInteger(invId) || invId <= 0) {
+    return { ok: false, error: "Invalid cart item." };
+  }
+
+  const cart = await getCart(userID);
+  if (!cart) {
+    return { ok: false, error: "Cart not found." };
+  }
+
+  await prisma.cartItems.deleteMany({
+    where: { cartID: cart.id, inventoryId: invId },
+  });
+
+  const snapshot = await buildCartSnapshot(userID, appliedCouponCodes);
+  return { ok: true, snapshot };
+};
+
+// Validates a seller-specific promotional code with Zod + DB rules and returns an updated cart snapshot.
+export const applyCartCoupon = async function (rawCode, currentCouponCodes = []) {
+  const { userID } = await getCurrentUser();
+  const parsed = promoCodeSchema.safeParse({ code: String(rawCode ?? "") });
+  if (!parsed.success) {
+    const fieldErrors = extractZodFieldErrors(parsed.error);
+    return {
+      ok: false,
+      error: fieldErrors.code || "Enter a valid promotional code.",
+      fieldErrors,
+    };
+  }
+
+  const normalized = normalizeCouponCode(parsed.data.code);
+  const currentSnapshot = await buildCartSnapshot(userID, currentCouponCodes);
+  if (!currentSnapshot || currentSnapshot.distinctItemCount === 0) {
+    return { ok: false, error: "Add sneakers to your cart before applying a promo code." };
+  }
+
+  const sellerGroupsById = new Map(
+    currentSnapshot.sellerGroups.map((group) => [group.sellerId, group]),
+  );
+
+  const validation = await validateCouponForSellerItems({
+    rawCode: normalized,
+    sellerGroupsById,
+    userID,
+  });
+
+  if (!validation.ok) {
+    return {
+      ok: false,
+      error: validation.error,
+      fieldErrors: { code: validation.error },
+      snapshot: currentSnapshot,
+    };
+  }
+
+  // Replace any previously applied coupon belonging to the same seller; preserve coupons for other sellers.
+  const retainedCodes = currentSnapshot.appliedCoupons
+    .filter((coupon) => coupon.sellerId !== validation.coupon.sellerId)
+    .map((coupon) => coupon.code);
+  const nextCodes = [...retainedCodes, validation.coupon.code];
+
+  const updatedSnapshot = await buildCartSnapshot(userID, nextCodes);
+  return {
+    ok: true,
+    appliedCoupon: validation.coupon,
+    snapshot: updatedSnapshot,
+  };
+};
+
+// Removes an applied coupon code and recalculates the authoritative cart snapshot.
+export const removeCartCoupon = async function (codeToRemove, currentCouponCodes = []) {
+  const { userID } = await getCurrentUser();
+  const target = normalizeCouponCode(codeToRemove);
+  const nextCodes = (Array.isArray(currentCouponCodes) ? currentCouponCodes : [])
+    .map(normalizeCouponCode)
+    .filter((code) => code && code !== target);
+
+  const snapshot = await buildCartSnapshot(userID, nextCodes);
+  return { ok: true, snapshot };
+};
+
+// Persists the authenticated buyer's selected delivery address on their pending draft and returns the refreshed cart snapshot.
+export const selectCartAddress = async function (addressId, appliedCouponCodes = []) {
+  const { userID } = await getCurrentUser();
+  const id = Number(addressId);
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    return { ok: false, error: "Please select a valid delivery address." };
+  }
+
+  const selectedAddress = await getUserAddress(id);
+  if (!selectedAddress || selectedAddress.userID !== userID) {
+    return { ok: false, error: "Selected address not found." };
+  }
+
+  const draftOrder = await getOrder(userID);
+  if (draftOrder) {
+    await prisma.order.update({
+      where: { id: draftOrder.id },
+      data: { addressID: selectedAddress.id },
+    });
+  } else {
+    await prisma.order.create({
+      data: { userID, addressID: selectedAddress.id },
+    });
+  }
+
+  const snapshot = await buildCartSnapshot(userID, appliedCouponCodes);
+  return { ok: true, snapshot };
+};
+
+// Validates with Zod and creates a new delivery address (with country + province) for the authenticated buyer.
+export const createCartAddress = async function (addressInput, appliedCouponCodes = []) {
+  const { userID } = await getCurrentUser();
+  const parsed = cartAddressSchema.safeParse({
+    street: String(addressInput?.street ?? ""),
+    city: String(addressInput?.city ?? ""),
+    postalCode: String(addressInput?.postalCode ?? ""),
+    country: String(addressInput?.country ?? ""),
+    province: String(addressInput?.province ?? ""),
+  });
+
+  if (!parsed.success) {
+    const fieldErrors = extractZodFieldErrors(parsed.error);
+    const firstError =
+      Object.values(fieldErrors)[0] ||
+      "Please check your delivery address fields and try again.";
+    return { ok: false, error: firstError, fieldErrors };
+  }
+
+  const { street, city, country, province } = parsed.data;
+  const postalCode = Number(parsed.data.postalCode);
+  if (!Number.isSafeInteger(postalCode) || postalCode <= 0) {
+    return {
+      ok: false,
+      error: "Enter a valid numeric postal code.",
+      fieldErrors: { postalCode: "Enter a valid numeric postal code." },
+    };
+  }
+
+  // Persist province alongside city cleanly without altering the existing Prisma Address table schema.
+  const cityWithProvince = city.toLowerCase().includes(province.toLowerCase())
+    ? city
+    : `${city}, ${province}`;
+
+  const duplicate = await getDuplicateAddress(
+    country,
+    postalCode,
+    cityWithProvince,
+    street,
+    userID,
+  );
+  const address =
+    duplicate ??
+    (await prisma.address.create({
+      data: { street, city: cityWithProvince, postalCode, country, userID },
+    }));
+
+  const draftOrder = await getOrder(userID);
+  if (draftOrder) {
+    await prisma.order.update({
+      where: { id: draftOrder.id },
+      data: { addressID: address.id },
+    });
+  } else {
+    await prisma.order.create({
+      data: { userID, addressID: address.id },
+    });
+  }
+
+  const snapshot = await buildCartSnapshot(userID, appliedCouponCodes);
+  return { ok: true, addressId: address.id, snapshot };
+};
+
+// Revalidates cart inventory, listing status, live prices, coupons, and address before initiating Stripe checkout.
+export const startCartCheckout = async function (appliedCouponCodes = [], expectedTotalCents = null) {
+  const { userID } = await getCurrentUser();
+  const snapshot = await buildCartSnapshot(userID, appliedCouponCodes);
+
+  if (!snapshot || snapshot.distinctItemCount === 0) {
+    return { ok: false, error: "Your cart is empty.", snapshot };
+  }
+  if (snapshot.stockIssues.length > 0) {
+    return {
+      ok: false,
+      error: snapshot.stockIssues[0].message,
+      snapshot,
+    };
+  }
+  if (!snapshot.selectedAddressId) {
+    return {
+      ok: false,
+      error: "Add or select a delivery address before proceeding to checkout.",
+      needsAddress: true,
+      snapshot,
+    };
+  }
+  if (snapshot.couponErrors.length > 0) {
+    return {
+      ok: false,
+      error: snapshot.couponErrors[0].message,
+      snapshot,
+    };
+  }
+  if (
+    expectedTotalCents !== null &&
+    Number.isSafeInteger(Number(expectedTotalCents)) &&
+    Number(expectedTotalCents) !== snapshot.pricing.estimatedTotalCents
+  ) {
+    return {
+      ok: false,
+      priceChanged: true,
+      error: "One or more prices or discounts updated. Please review your refreshed total and try again.",
+      snapshot,
+    };
+  }
+
+  const validCouponCodes = snapshot.appliedCoupons.map((coupon) => coupon.code);
+  const order = await createOrderItems(userID, validCouponCodes);
+  const items = order.sellerOrders.flatMap((sellerOrder) => sellerOrder.items);
+  const checkoutSession = await createCheckoutSession(order.id, userID, items);
+
+  await prisma.$transaction(async (tx) => {
+    const existingPayment = await tx.payment.findUnique({
+      where: { providerPaymentId: checkoutSession.id },
+    });
+    if (!existingPayment) {
+      const payment = await tx.payment.create({
+        data: {
+          orderId: order.id,
+          provider: "stripe",
+          providerPaymentId: checkoutSession.id,
+          amount: order.totalPrice,
+          currency: "ZAR",
+        },
+      });
+      await tx.paymentAllocation.createMany({
+        data: order.sellerOrders.map((sellerOrder) => ({
+          paymentId: payment.id,
+          sellerOrderId: sellerOrder.id,
+          allocatedAmount: sellerOrder.totalPrice,
+        })),
+      });
+    }
+  });
+
+  if (!checkoutSession?.url) {
+    return { ok: false, error: "Unable to create checkout session. Please try again.", snapshot };
+  }
+
+  return { ok: true, checkoutUrl: checkoutSession.url };
 };
 
 // Saves an address owned by the current buyer on their pending checkout draft, creating the draft when needed.
