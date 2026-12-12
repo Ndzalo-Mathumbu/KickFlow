@@ -8,7 +8,11 @@ function createPrismaClient() {
   return new PrismaClient({ adapter });
 }
 
-export const prisma = globalForPrisma.__kickflowPrisma ?? createPrismaClient();
+const cachedPrisma = globalForPrisma.__kickflowPrisma;
+const hasCurrentModels =
+  cachedPrisma && typeof cachedPrisma.productView?.findMany === "function";
+
+export const prisma = hasCurrentModels ? cachedPrisma : createPrismaClient();
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.__kickflowPrisma = prisma;
 }

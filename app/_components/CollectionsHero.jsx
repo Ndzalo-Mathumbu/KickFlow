@@ -80,10 +80,44 @@ export default function CollectionsHero({
       aria-label="Collection editorial hero"
       className="relative w-full min-w-0 overflow-hidden rounded-3xl border border-(--color-border)/55 bg-gradient-to-br from-[#121218] via-[#171720] to-[#0a0a0e] px-5 py-9 sm:px-10 sm:py-12 lg:px-16 lg:py-14"
     >
-      {/* Subtle ambient studio lighting matching KickFlow's violet brand accent */}
-      <div
+      {/* Animated ambient purple studio lighting matching KickFlow's violet brand accent */}
+      <motion.div
         aria-hidden="true"
-        className="pointer-events-none absolute -right-24 top-1/2 h-[320px] w-[320px] -translate-y-1/2 rounded-full bg-(--color-brand)/20 blur-[115px] sm:h-[480px] sm:w-[480px]"
+        animate={
+          shouldReduceMotion
+            ? undefined
+            : {
+                x: [0, 26, -18, 12, 0],
+                y: [0, -18, 16, -10, 0],
+                scale: [1, 1.12, 0.95, 1.07, 1],
+                opacity: [0.78, 1, 0.84, 0.96, 0.78],
+              }
+        }
+        transition={{
+          duration: 6,
+          repeat: Infinity,
+          ease: "easeInOut",
+        }}
+        className="pointer-events-none absolute -right-24 top-1/2 h-[320px] w-[320px] -translate-y-1/2 rounded-full bg-(--color-brand)/26 blur-[110px] sm:h-[480px] sm:w-[480px]"
+      />
+      <motion.div
+        aria-hidden="true"
+        animate={
+          shouldReduceMotion
+            ? undefined
+            : {
+                x: [0, -22, 16, -12, 0],
+                y: [0, 16, -14, 10, 0],
+                scale: [1, 0.94, 1.12, 0.98, 1],
+                opacity: [0.45, 0.74, 0.52, 0.68, 0.45],
+              }
+        }
+        transition={{
+          duration: 7.5,
+          repeat: Infinity,
+          ease: "easeInOut",
+        }}
+        className="pointer-events-none absolute right-[16%] top-[14%] h-56 w-64 rounded-full bg-fuchsia-600/18 blur-[100px] sm:h-72 sm:w-80"
       />
       <div
         aria-hidden="true"
@@ -182,10 +216,23 @@ export default function CollectionsHero({
             }
           }}
         >
-          {/* Ambient violet aura */}
-          <div
+          {/* Animated ambient violet aura behind the shoe */}
+          <motion.div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-6 top-1/2 h-56 -translate-y-1/2 rounded-full bg-(--color-brand)/22 blur-3xl transition-opacity duration-500 group-hover:opacity-100 sm:h-72"
+            animate={
+              shouldReduceMotion
+                ? undefined
+                : {
+                    scale: [1, 1.1, 0.95, 1],
+                    opacity: [0.7, 1, 0.78, 0.7],
+                  }
+            }
+            transition={{
+              duration: 5.5,
+              repeat: Infinity,
+              ease: "easeInOut",
+            }}
+            className="pointer-events-none absolute inset-x-6 top-1/2 h-56 -translate-y-1/2 rounded-full bg-(--color-brand)/26 blur-3xl sm:h-72"
           />
 
           <AnimatePresence mode="wait" initial={false}>

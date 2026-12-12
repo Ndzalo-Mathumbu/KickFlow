@@ -2,6 +2,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "sonner";
 import AppLayout from "./_components/AppLayout";
+import ProductViewTracker from "./_components/ProductViewTracker";
 import { Suspense } from "react";
 
 const geistSans = Geist({
@@ -127,6 +128,7 @@ export default function RootLayout({ children }) {
     >
       <body className="min-h-full flex flex-col">
         <AppLayout>{children}</AppLayout>
+        <ProductViewTracker />
         <Toaster position="top-right" />
       </body>
     </html>

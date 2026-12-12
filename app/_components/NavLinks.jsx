@@ -90,8 +90,10 @@ const NavLinks = function ({ mobileShop = false, headerRow = false, productDetai
   )?.key ?? (pathname === "/cart" || pathname.startsWith("/cart/") ? "cart" : null);
   const isCollectionsRoute =
     pathname === "/collections" || pathname.startsWith("/collections/");
+  const isTrendingRoute =
+    pathname === "/trending" || pathname.startsWith("/trending/");
   const isProductDetailRoute = pathname.startsWith("/shop/");
-  const searchSupported = !isCollectionsRoute && !isProductDetailRoute;
+  const searchSupported = !isCollectionsRoute && !isTrendingRoute && !isProductDetailRoute;
 
   // The pathname stays authoritative for active state; hover and focus reveal labels only.
   const isLabelVisible = useCallback((key) => {

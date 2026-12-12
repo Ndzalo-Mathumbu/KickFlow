@@ -42,6 +42,7 @@ model User {
   disputes          Dispute[]
   buyerMessages     SellerMessage[]    @relation("BuyerMessages")
   sentMessages      SellerMessage[]    @relation("SentMessages")
+  productViews      ProductView[]
 }
 
 // ======================================================
@@ -113,6 +114,7 @@ model Product {
   listings      Listing[]
   reviews       ProductReview[]
   wishlistItems WishlistItem[]
+  views         ProductView[]
 
   @@index([brand, name])
   @@index([category])
@@ -351,6 +353,7 @@ model CartItems {
 
   @@unique([cartID, inventoryId])
   @@index([inventoryId])
+  @@index([createdAt])
 }
 
 // ======================================================
@@ -980,6 +983,27 @@ model WishlistItem {
 
   @@unique([userId, productId])
   @@index([productId])
+  @@index([createdAt])
+}
+
+// ======================================================
+// PRODUCT VIEW TRACKING (TRENDING ANALYTICS)
+// ======================================================
+
+model ProductView {
+  id        Int      @id @default(autoincrement())
+  productId Int
+  userId    Int?
+  viewerKey String
+  createdAt DateTime @default(now())
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([productId, createdAt])
+  @@index([productId, viewerKey, createdAt])
+  @@index([viewerKey, createdAt])
+  @@index([createdAt])
 }
 
 // ======================================================
