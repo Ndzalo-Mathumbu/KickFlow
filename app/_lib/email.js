@@ -13,10 +13,14 @@ function getResendClient() {
   return resendClient;
 }
 
+function getFromAddress() {
+  return process.env.RESEND_FROM_EMAIL?.trim() || "KickFlow <onboarding@resend.dev>";
+}
+
 export async function WelcomeEmail(userEmail, userName) {
   const resend = getResendClient();
   const { data, error } = await resend.emails.send({
-    from: "KickFlow <onboarding@resend.dev>",
+    from: getFromAddress(),
     to: userEmail,
     subject: "Welcome to KickFlow 🎉",
     html: `
@@ -30,7 +34,7 @@ export async function WelcomeEmail(userEmail, userName) {
 export async function VerifyEmail(userEmail, userName, token) {
   const resend = getResendClient();
   const { data, error } = await resend.emails.send({
-    from: "KickFlow <onboarding@resend.dev>",
+    from: getFromAddress(),
     to: userEmail,
     subject: "Verify your KickFlow account",
     html: `
@@ -58,7 +62,7 @@ export async function VerifyEmail(userEmail, userName, token) {
 export async function ResetPasswordEmail(userEmail, userName, token, userID) {
   const resend = getResendClient();
   const { data, error } = await resend.emails.send({
-    from: "KickFlow <onboarding@resend.dev>",
+    from: getFromAddress(),
     to: userEmail,
     subject: "Reset your KickFlow password",
     html: `

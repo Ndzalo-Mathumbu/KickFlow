@@ -17,6 +17,7 @@ const BOT_UA_RE =
 function hashViewerToken(rawToken) {
   const secret =
     process.env.TRENDING_VIEW_SECRET ||
+    process.env.AUTH_SESSION_SECRET ||
     process.env.NEXTAUTH_SECRET ||
     "kickflow-trending-view-v1";
   return crypto.createHmac("sha256", secret).update(String(rawToken)).digest("hex").slice(0, 48);

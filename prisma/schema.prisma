@@ -24,10 +24,13 @@ model User {
   forgotPasswordToken        String?       @unique
   forgotPasswordTokenExpires String?
   welcomeMessage             String?
+  welcomeEmailSentAt         DateTime?
+  authMigrationRequired      Boolean       @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  authIdentities    UserAuthIdentity[]
   seller            Seller?
   address           Address[]
   cart              Cart?
@@ -43,6 +46,22 @@ model User {
   buyerMessages     SellerMessage[]    @relation("BuyerMessages")
   sentMessages      SellerMessage[]    @relation("SentMessages")
   productViews      ProductView[]
+}
+
+model UserAuthIdentity {
+  id              Int          @id @default(autoincrement())
+  userId          Int
+  provider        AuthProvider
+  providerSubject String       @unique
+  email           String
+  createdAt       DateTime     @default(now())
+  lastLoginAt     DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider])
+  @@index([userId])
+  @@index([email])
 }
 
 // ======================================================
@@ -1087,6 +1106,11 @@ model ProductRequest {
 enum Role {
   USER
   ADMIN
+}
+
+enum AuthProvider {
+  COGNITO_USER_POOL
+  COGNITO_GOOGLE
 }
 
 enum EmailVerified {

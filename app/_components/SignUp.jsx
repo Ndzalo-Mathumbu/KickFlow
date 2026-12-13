@@ -2,113 +2,52 @@
 import Image from "next/image";
 import Link from "next/link";
 import React from "react";
+import { UserPlus } from "lucide-react";
 import googleImage from "../../public/googleImage.png";
-import { createUser } from "../_lib/actions";
-import { LockKeyhole, Mail, UserRound } from "lucide-react";
-import { signIn } from "next-auth/react";
-import { ErrorAlert, SuccessAlert } from "./Notifications";
 
 const SignUpForm = function () {
-  const handleSubmit = async function (e) {
-    e.preventDefault();
-    const result = await createUser(new FormData(e.currentTarget));
-    if (!result.success) {
-      ErrorAlert(result.message);
-      return;
-    }
-    SuccessAlert(result.welcomeMsg);
-    setTimeout(() => {
-      SuccessAlert(result.message);
-    }, 6400);
-  };
-
   return (
     <div className="w-80 rounded-xl bg-gray-900 p-8 text-gray-100 mx-auto my-auto">
       <p className="text-center text-2xl font-bold">Create Account</p>
+      <p className="mt-2 text-center text-xs text-gray-400">
+        Join KickFlow to discover, buy, and sell sneakers with verified accounts.
+      </p>
 
-      <form className="mt-6" onSubmit={handleSubmit}>
-        <div className="flex cols-3 gap-3">
-          <div className="mt-1 text-sm">
-            <label htmlFor="fullName" className="block text-gray-400 mb-1">
-              FullName
-            </label>
+      <div className="mt-6">
+        <a
+          href="/api/cognito/login?screen=signup"
+          className="flex w-full items-center justify-center gap-2 rounded-md bg-purple-400 py-3 font-semibold text-gray-900 hover:bg-purple-300 transition"
+        >
+          <UserPlus className="w-4 h-4" aria-hidden="true" />
+          Sign up with Email
+        </a>
+      </div>
 
-            <div className="relative">
-              <UserRound className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 w-4 h-4" />
-              <input
-                type="text"
-                id="fullName"
-                name="fullName"
-                className="w-full rounded-md border border-gray-700 bg-gray-900 px-10 py-3 text-gray-100 outline-none focus:border-purple-400"
-                placeholder="Name"
-              />
-            </div>
-          </div>
-
-          <div className="mt-1 text-sm">
-            <label htmlFor="email" className="block text-gray-400 mb-1">
-              Email
-            </label>
-
-            <div className="relative">
-              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 w-4 h-4" />
-              <input
-                type="email"
-                id="email"
-                name="email"
-                className="w-full rounded-md border border-gray-700 bg-gray-900 px-10 py-3 text-gray-100 outline-none focus:border-purple-400"
-                placeholder="Email"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="mt-4 text-sm">
-          <label htmlFor="password" className="block text-gray-400 mb-1">
-            Password
-          </label>
-
-          <div className="relative">
-            <LockKeyhole className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 w-4 h-4" />
-
-            <input
-              type="password"
-              id="password"
-              name="password"
-              className="w-full rounded-md border border-gray-700 bg-gray-900 px-10 py-3 text-gray-100 outline-none focus:border-purple-400"
-              placeholder="Enter password"
-            />
-          </div>
-        </div>
-
-        <button className="w-full rounded-md bg-purple-400 py-3 font-semibold text-gray-900 hover:bg-purple-300 transition  mt-6">
-          Sign up
-        </button>
-      </form>
-
-      <div className="flex items-center pt-4">
+      <div className="flex items-center pt-5">
         <div className="h-px flex-1 bg-gray-700"></div>
-
-        <p className="px-3 text-sm text-gray-400">Continue with google</p>
-
+        <p className="px-3 text-sm text-gray-400">Continue with Google</p>
         <div className="h-px flex-1 bg-gray-700"></div>
       </div>
 
       <div className="flex justify-center mt-4 gap-2">
-        <button aria-label="Log in with Google" className="rounded-sm p-3 flex">
+        <a
+          href="/api/cognito/login?provider=Google"
+          aria-label="Sign up with Google"
+          className="rounded-md border border-gray-700 bg-gray-950/60 px-4 py-2.5 flex items-center gap-3 hover:border-purple-400 transition"
+        >
           <Image
-            onClick={() => signIn("google")}
-            className="rounded-full cursor-pointer"
+            className="rounded-full"
             quality={100}
-            alt="google icon"
+            alt="Google icon"
             src={googleImage}
-            width={40}
-            height={40}
-          />{" "}
-        </button>
+            width={24}
+            height={24}
+          />
+          <span className="text-sm font-medium text-gray-100">Google</span>
+        </a>
       </div>
 
-      <p className="text-center text-xs text-gray-400 mt-4">
+      <p className="text-center text-xs text-gray-400 mt-5">
         Already have an account?{" "}
         <Link
           href="/sign-in"

@@ -10,7 +10,9 @@ function createPrismaClient() {
 
 const cachedPrisma = globalForPrisma.__kickflowPrisma;
 const hasCurrentModels =
-  cachedPrisma && typeof cachedPrisma.productView?.findMany === "function";
+  cachedPrisma &&
+  typeof cachedPrisma.productView?.findMany === "function" &&
+  typeof cachedPrisma.userAuthIdentity?.findMany === "function";
 
 export const prisma = hasCurrentModels ? cachedPrisma : createPrismaClient();
 if (process.env.NODE_ENV !== "production") {

@@ -28,8 +28,12 @@ import {
   extractZodFieldErrors,
   promoCodeSchema,
 } from "./cart-validation";
-import { authOptions, getSafeServerSession } from "../_lib/auth";
-import { getServerSession } from "next-auth";
+import { getSafeServerSession } from "../_lib/auth";
+import {
+  confirmCognitoForgotPassword,
+  initiateCognitoForgotPassword,
+  isCognitoConfigured,
+} from "./cognito";
 import z from "zod";
 import bcrypt from "bcryptjs";
 import { ResetPasswordEmail, VerifyEmail, WelcomeEmail } from "./email";
@@ -37,7 +41,7 @@ import { addMinutes } from "date-fns";
 
 // Resolves the authenticated database user for actions and rejects expired sessions or deleted accounts.
 const getCurrentUser = async function () {
-  const session = await getServerSession(authOptions);
+  const session = await getSafeServerSession();
   const userID = Number(session?.user?.id);
 
   if (!Number.isInteger(userID)) {
@@ -96,13 +100,15 @@ export const getNavigationData = async function () {
   }
 };
 
-// Updates the signed-in user's profile fields without granting or changing roles from a self-service action.
+// Updates the signed-in user's display name without altering email identity or roles.
 export const updateUser = async function () {
   const { session, userID } = await getCurrentUser();
+  const nextName = typeof session?.user?.name === "string" ? session.user.name.trim() : "";
+  if (nextName.length < 2) return;
 
   await prisma.user.update({
     where: { id: userID },
-    data: { name: session.user.name, email: session.user.email },
+    data: { name: nextName },
   });
 };
 
@@ -255,30 +261,23 @@ export const signInFormValidation = async function (formData) {
   }
 };
 
-// validate email in forgot password form
+// Initiates Cognito password recovery (ForgotPasswordCommand) for the normalized email address.
 export const forgotPasswordFormValidation = async function (
   formData,
-  remainingSec,
+  remainingSec = 0,
 ) {
-  if (remainingSec > 0) {
+  if (Number(remainingSec) > 0) {
     return {
       success: false,
-      message: `Wait for timer to finish.`,
+      message: "Please wait for the resend timer to finish.",
     };
   }
-  const getFormDataValue = function (input) {
-    const value = formData.get(input);
-    return value;
-  };
 
-  const dataFromForm = {
-    email: getFormDataValue("email"),
-  };
-
-  const createUserSchemaZOD = z.object({
-    email: z.string().email("Email is required 😕."),
+  const rawEmail = String(formData.get("email") ?? "").trim().toLowerCase();
+  const emailSchema = z.object({
+    email: z.string().email("Please enter a valid email address."),
   });
-  const validationResult = createUserSchemaZOD.safeParse(dataFromForm);
+  const validationResult = emailSchema.safeParse({ email: rawEmail });
   if (!validationResult.success) {
     return {
       success: false,
@@ -286,52 +285,49 @@ export const forgotPasswordFormValidation = async function (
     };
   }
 
-  const userExist = await prisma.user.findUnique({
-    where: { email: dataFromForm.email },
-    select: { id: true, name: true, email: true },
-  });
-  if (!userExist) {
+  if (!isCognitoConfigured()) {
     return {
       success: false,
-      message: `If an account exists for this email, we've sent a password reset link.`,
+      message: "Password recovery is temporarily unavailable. Please try again later.",
     };
   }
 
-  if (userExist) {
-    const token = generateForgotPasswordVerificationToken(dataFromForm.email);
-    const forgotPasswordExpirationTime = addMinutes(new Date(), 10);
-
-    await prisma.user.update({
-      where: { email: dataFromForm.email },
-      data: {
-        forgotPasswordTokenExpires: forgotPasswordExpirationTime.toISOString(),
-        forgotPasswordToken: token,
-      },
-    });
-    const { data, error } = await ResetPasswordEmail(
-      dataFromForm.email,
-      userExist.name,
-      token,
-      userExist.id,
-    );
-
-    if (!error) {
-      return {
-        success: true,
-        message: `Password reset link sent to your email.`,
-      };
-    }
-    if (error) {
-      return {
-        success: false,
-        message: `${error.message}`,
-      };
-    }
-  }
-
-  if (validationResult.success) {
+  try {
+    await initiateCognitoForgotPassword(rawEmail);
     return {
       success: true,
+      email: rawEmail,
+      message:
+        "If an account exists for this email, we've sent a 6-digit password reset code.",
+    };
+  } catch (error) {
+    const errorName = error?.name || "";
+    if (errorName === "UserNotFoundException") {
+      // Never disclose whether an email exists in the directory.
+      return {
+        success: true,
+        email: rawEmail,
+        message:
+          "If an account exists for this email, we've sent a 6-digit password reset code.",
+      };
+    }
+    if (errorName === "LimitExceededException" || errorName === "TooManyRequestsException") {
+      return {
+        success: false,
+        message: "Too many reset requests. Please wait a few minutes and try again.",
+      };
+    }
+    if (errorName === "InvalidParameterException") {
+      return {
+        success: false,
+        message:
+          "Password reset is not available for this account. If you signed up with Google, please use Continue with Google.",
+      };
+    }
+    console.error("Cognito ForgotPassword failed:", errorName, error?.message || error);
+    return {
+      success: false,
+      message: "Unable to send password reset code right now. Please try again.",
     };
   }
 };
@@ -411,31 +407,30 @@ export const sendNewEmailVerificationLink = async function (
   }
 };
 
-// Validates the reset token and its expiration, then updates the password and consumes the token atomically.
-export const resetPasswordFormValidation = async function (
-  formData,
-  token,
-  id,
-) {
-  const getFormDataValue = function (input) {
-    const value = formData.get(input);
-    return value;
-  };
-
+// Completes Cognito password recovery (ConfirmForgotPasswordCommand) with verification code and strong password.
+export const resetPasswordFormValidation = async function (formData) {
   const dataFromForm = {
-    password: getFormDataValue("newpassword"),
+    email: String(formData.get("email") ?? "").trim().toLowerCase(),
+    code: String(formData.get("code") ?? "").trim(),
+    password: String(formData.get("newpassword") ?? ""),
   };
 
-  const createUserSchemaZOD = z.object({
+  const resetSchema = z.object({
+    email: z.string().email("Please enter a valid email address."),
+    code: z
+      .string()
+      .min(4, "Enter the verification code from your email.")
+      .max(12, "Enter a valid verification code."),
     password: z
       .string()
-      .min(8, "Password must have at least 8 characters 😕.")
-      .regex(/[A-Z]/, "Password must include an uppercase letter 😕.")
-      .regex(/[a-z]/, "Password must include a lowercase letter 😕.")
-      .regex(/[0-9]/, "Password must include a number 😕.")
-      .regex(/[^A-Za-z0-9]/, "Password must include a special character 😕."),
+      .min(8, "Password must have at least 8 characters.")
+      .regex(/[A-Z]/, "Password must include an uppercase letter.")
+      .regex(/[a-z]/, "Password must include a lowercase letter.")
+      .regex(/[0-9]/, "Password must include a number.")
+      .regex(/[^A-Za-z0-9]/, "Password must include a special character."),
   });
-  const validationResult = createUserSchemaZOD.safeParse(dataFromForm);
+
+  const validationResult = resetSchema.safeParse(dataFromForm);
   if (!validationResult.success) {
     return {
       success: false,
@@ -443,24 +438,62 @@ export const resetPasswordFormValidation = async function (
     };
   }
 
-  const hasdedPassword = await bcrypt.hash(dataFromForm.password, 10);
-  const resetPassword = await prisma.user.findFirst({
-    where: { id: Number(id), forgotPasswordToken: token },
-    select: { id: true, forgotPasswordTokenExpires: true },
-  });
-  const expiresAt = resetPassword?.forgotPasswordTokenExpires
-    ? new Date(resetPassword.forgotPasswordTokenExpires)
-    : null;
-  if (!resetPassword || !expiresAt || Number.isNaN(expiresAt.valueOf()) || expiresAt <= new Date()) {
-    return { success: false, message: "Password reset link is invalid or has expired. 😕" };
+  if (!isCognitoConfigured()) {
+    return {
+      success: false,
+      message: "Password reset is temporarily unavailable. Please try again later.",
+    };
   }
-  const updateResult = await prisma.user.updateMany({
-    where: { id: resetPassword.id, forgotPasswordToken: token },
-    data: { password: hasdedPassword, forgotPasswordToken: null, forgotPasswordTokenExpires: null },
-  });
-  if (updateResult.count !== 1) return { success: false, message: "Password reset link has already been used. 😕" };
 
-  return { success: true, message: "Password successfully reset." };
+  try {
+    await confirmCognitoForgotPassword(
+      dataFromForm.email,
+      dataFromForm.code,
+      dataFromForm.password,
+    );
+    return {
+      success: true,
+      message: "Password successfully reset. You can now sign in.",
+    };
+  } catch (error) {
+    const errorName = error?.name || "";
+    if (errorName === "CodeMismatchException") {
+      return {
+        success: false,
+        message: "The verification code is incorrect. Please check your email and try again.",
+      };
+    }
+    if (errorName === "ExpiredCodeException") {
+      return {
+        success: false,
+        message: "This verification code has expired. Please request a new code.",
+      };
+    }
+    if (errorName === "InvalidPasswordException") {
+      return {
+        success: false,
+        message:
+          "Password does not meet security requirements (8+ chars with uppercase, lowercase, number, and symbol).",
+      };
+    }
+    if (errorName === "LimitExceededException" || errorName === "TooManyRequestsException") {
+      return {
+        success: false,
+        message: "Too many attempts. Please wait a few minutes before trying again.",
+      };
+    }
+    if (errorName === "UserNotFoundException" || errorName === "InvalidParameterException") {
+      return {
+        success: false,
+        message: "Unable to verify that email and code. Please request a new reset code.",
+      };
+    }
+    console.error("Cognito ConfirmForgotPassword failed:", errorName, error?.message || error);
+    return {
+      success: false,
+      message: "Unable to reset your password right now. Please try again.",
+    };
+  }
 };
 
 // Keeps the legacy empty bulk action name while rejecting its empty payload instead of issuing a meaningless database write.
@@ -524,25 +557,9 @@ export const updateProduct = async function (formData, productID) {
   });
 };
 
-// Keeps the old bulk-update name while refusing an unspecified update that could alter unrelated catalogue records.
+// Keeps the old bulk-update name while requiring ADMIN authorization and refusing unspecified bulk updates.
 export const updateProducts = async function () {
-  // await requireAdmin();
-  await prisma.product.createMany({
-    data:[{
-
-    }],
-    colorways:{create:[{
-
-    }]},
-    listings:{create:[{
-
-    }]}
-
-  });
-  include:{
-    colorways:true;
-    listings:true
-  }
+  await requireAdmin();
   throw new Error("Bulk catalogue updates require explicit validated product changes.");
 };
 

@@ -7,6 +7,7 @@ import gsap from "gsap";
 import {
   Heart,
   LogIn,
+  LogOut,
   MapPinHouse,
   PackageCheckIcon,
   SettingsIcon,
@@ -42,6 +43,26 @@ export function AccountDropDownMenu({
   onBlur,
 }) {
   const [failedAvatarUrl, setFailedAvatarUrl] = useState(null);
+  const [signingOut, setSigningOut] = useState(false);
+
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      const response = await fetch("/api/cognito/logout", {
+        method: "POST",
+        headers: { Accept: "application/json" },
+      });
+      const data = await response.json().catch(() => null);
+      if (data?.logoutUrl) {
+        window.location.assign(data.logoutUrl);
+        return;
+      }
+      window.location.assign("/");
+    } catch {
+      window.location.assign("/");
+    }
+  };
   const popupRef = useRef(null);
   const menuActionsRef = useRef(null);
   const animationContextRef = useRef(null);
@@ -194,12 +215,21 @@ export function AccountDropDownMenu({
           Settings
         </DropdownMenuItem>
         <DropdownMenuSeparator className="my-1 bg-white/10" />
-        <DropdownMenuItem className="rounded-lg py-2.5 hover:bg-white/10">
-          <LogIn className="size-4 text-violet-300" />
-          <Link href="/sign-up">Sign Up</Link>
-        </DropdownMenuItem>
-        {!user && (
+        {user ? (
+          <DropdownMenuItem
+            onClick={handleSignOut}
+            disabled={signingOut}
+            className="rounded-lg py-2.5 hover:bg-white/10 cursor-pointer"
+          >
+            <LogOut className="size-4 text-violet-300" />
+            <span>{signingOut ? "Signing out..." : "Sign out"}</span>
+          </DropdownMenuItem>
+        ) : (
           <>
+            <DropdownMenuItem className="rounded-lg py-2.5 hover:bg-white/10">
+              <LogIn className="size-4 text-violet-300" />
+              <Link href="/sign-up">Sign Up</Link>
+            </DropdownMenuItem>
             <DropdownMenuItem className="rounded-lg py-2.5 hover:bg-white/10">
               <LogIn className="size-4 text-violet-300" />
               <Link href="/sign-in">Sign in</Link>

@@ -1,22 +1,20 @@
-import AlertDestructive from "../_components/AlertDestructive";
+import { Suspense } from "react";
 import ResetPassword from "../_components/ResetPassword";
-import ResetPasswordEmail from "../_components/ResetPasswordEmail";
 
 export const metadata = {
   title: "Reset Your Password",
   description:
-    "Securely reset your KickFlow account password and regain access to your account.",
+    "Securely reset your KickFlow account password using your verification code.",
   robots: { index: false, follow: false },
   alternates: {},
 };
 
-const Page = async function ({ searchParams }) {
-  const { token } = await searchParams;
+const Page = function () {
   return (
-    <>
-      <ResetPassword token={token} />
-      <ResetPasswordEmail token={token} />
-    </>
+    <Suspense fallback={null}>
+      <ResetPassword />
+    </Suspense>
   );
 };
+
 export default Page;
