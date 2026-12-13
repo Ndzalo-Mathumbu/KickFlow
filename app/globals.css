@@ -261,6 +261,84 @@
   display: none;
 }
 
+/* Auth animated gradient mesh (KickFlow dark / violet / indigo + luminous white highlight) */
+@keyframes authGradientShift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 40%;
+  }
+  100% {
+    background-position: 18% 88%;
+  }
+}
+
+@keyframes authOrbFloatOne {
+  0%,
+  100% {
+    transform: translate3d(-4%, -4%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(20%, -14%, 0) scale(1.16);
+  }
+}
+
+@keyframes authOrbFloatTwo {
+  0%,
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-18%, 18%, 0) scale(1.12);
+  }
+}
+
+@keyframes authOrbFloatThree {
+  0%,
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(16%, -12%, 0) scale(0.94);
+  }
+}
+
+.auth-gradient-mesh {
+  background: linear-gradient(
+    132deg,
+    #080412 0%,
+    #1e0b4b 24%,
+    #5b21b6 48%,
+    #8b5cf6 70%,
+    #ede9fe 86%,
+    #3b0764 100%
+  );
+  background-size: 260% 260%;
+  animation: authGradientShift 8.5s ease-in-out infinite alternate;
+}
+
+.auth-mesh-orb-1 {
+  animation: authOrbFloatOne 7.5s ease-in-out infinite;
+}
+
+.auth-mesh-orb-2 {
+  animation: authOrbFloatTwo 9.5s ease-in-out infinite;
+}
+
+.auth-mesh-orb-3 {
+  animation: authOrbFloatThree 11s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-gradient-mesh,
+  .auth-mesh-orb-1,
+  .auth-mesh-orb-2,
+  .auth-mesh-orb-3 {
+    animation: none !important;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

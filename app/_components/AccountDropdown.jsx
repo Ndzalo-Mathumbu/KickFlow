@@ -158,10 +158,11 @@ export function AccountDropDownMenu({
           {user?.avatar && failedAvatarUrl !== user.avatar ? (
             <Image
               src={user.avatar}
-              alt=""
+              alt={user?.name ? `${user.name} avatar` : "User avatar"}
               width={32}
               height={32}
               unoptimized
+              referrerPolicy="no-referrer"
               onError={() => setFailedAvatarUrl(user.avatar)}
               className="size-full object-cover"
             />

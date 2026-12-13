@@ -4,8 +4,15 @@ import { CognitoJwtVerifier } from "aws-jwt-verify";
 import {
   CognitoIdentityProviderClient,
   ConfirmForgotPasswordCommand,
+  ConfirmSignUpCommand,
   ForgotPasswordCommand,
+  GlobalSignOutCommand,
+  InitiateAuthCommand,
+  ResendConfirmationCodeCommand,
+  RespondToAuthChallengeCommand,
+  SignUpCommand,
 } from "@aws-sdk/client-cognito-identity-provider";
+import { computeCognitoSrpSignature, createSrpSession } from "./cognito-srp.js";
 
 export const COGNITO_TX_COOKIE = "kf_cognito_tx";
 export const COGNITO_ACCESS_COOKIE = "kf_access_token";
@@ -50,7 +57,8 @@ export function getCognitoConfig() {
     trimEnv("COGNITO_LOGOUT_URI") ||
     trimEnv("COGNITO_LOGOUT_URL") ||
     appUrl;
-  const scopes = trimEnv("COGNITO_SCOPES") || "openid email";
+  const configuredScopes = trimEnv("COGNITO_SCOPES");
+  const scopes = configuredScopes || "openid email profile";
 
   return {
     region,
@@ -63,6 +71,7 @@ export function getCognitoConfig() {
     redirectUri,
     logoutUri,
     scopes,
+    hasExplicitScopes: Boolean(configuredScopes),
   };
 }
 
@@ -323,6 +332,7 @@ export async function createCognitoAuthorizationRequest({
   provider = null,
   screenHint = null,
   returnTo = "/",
+  scopeOverride = null,
 } = {}) {
   const cfg = assertCognitoConfigured();
   const oidcConfig = await getOidcConfiguration();
@@ -332,10 +342,11 @@ export async function createCognitoAuthorizationRequest({
   const codeVerifier = client.randomPKCECodeVerifier();
   const codeChallenge = await client.calculatePKCECodeChallenge(codeVerifier);
   const safeReturnTo = sanitizeReturnTo(returnTo);
+  const requestedScope = scopeOverride || cfg.scopes;
 
   const params = {
     redirect_uri: cfg.redirectUri,
-    scope: cfg.scopes,
+    scope: requestedScope,
     code_challenge: codeChallenge,
     code_challenge_method: "S256",
     state,
@@ -355,6 +366,8 @@ export async function createCognitoAuthorizationRequest({
     nonce,
     codeVerifier,
     returnTo: safeReturnTo,
+    provider,
+    requestedScope,
     createdAt: Date.now(),
   });
 
@@ -438,6 +451,20 @@ export async function exchangeCognitoAuthorizationCode(searchString, sealedTxCoo
   };
 }
 
+export async function fetchCognitoUserInfo(accessToken, expectedSubject) {
+  if (typeof accessToken !== "string" || !accessToken.trim() || !expectedSubject) {
+    return null;
+  }
+
+  try {
+    const oidcConfig = await getOidcConfiguration();
+    return await client.fetchUserInfo(oidcConfig, accessToken, expectedSubject);
+  } catch (error) {
+    console.error("Cognito UserInfo fetch failed:", error?.message || error);
+    return null;
+  }
+}
+
 export async function refreshCognitoSessionTokens(sealedRefreshTokenCookie) {
   const payload = unsealCookiePayload(sealedRefreshTokenCookie);
   const refreshToken = payload?.refreshToken;
@@ -471,6 +498,26 @@ export async function refreshCognitoSessionTokens(sealedRefreshTokenCookie) {
       : null,
     verifiedAccessToken,
   };
+}
+
+export async function globalSignOutCognitoAccessToken(accessToken) {
+  if (typeof accessToken !== "string" || !accessToken.trim()) {
+    return;
+  }
+
+  try {
+    const idpClient = getCognitoIdpClient();
+    await idpClient.send(
+      new GlobalSignOutCommand({
+        AccessToken: accessToken,
+      }),
+    );
+  } catch (error) {
+    // Token may already be expired or revoked; cookie cleanup still proceeds.
+    if (error?.name !== "NotAuthorizedException") {
+      console.error("Cognito GlobalSignOut failed:", error?.message || error);
+    }
+  }
 }
 
 export async function revokeCognitoRefreshToken(sealedRefreshTokenCookie) {
@@ -578,4 +625,147 @@ export async function confirmCognitoForgotPassword(rawEmail, confirmationCode, n
   });
 
   return idpClient.send(command);
+}
+
+// ==============================================================================
+// Cognito Identity Provider SDK (Direct Sign-Up, OTP Confirmation & SRP Sign-In)
+// ==============================================================================
+
+export async function signUpCognitoUser({ fullName, email, password }) {
+  const cfg = assertCognitoConfigured();
+  const normalizedEmail = String(email ?? "").trim().toLowerCase();
+  const cleanName = String(fullName ?? "").trim();
+  const idpClient = getCognitoIdpClient();
+
+  const userAttributes = [{ Name: "email", Value: normalizedEmail }];
+  if (cleanName) {
+    userAttributes.push({ Name: "name", Value: cleanName });
+  }
+
+  const command = new SignUpCommand({
+    ClientId: cfg.clientId,
+    SecretHash: computeCognitoSecretHash(normalizedEmail),
+    Username: normalizedEmail,
+    Password: password,
+    UserAttributes: userAttributes,
+  });
+
+  return idpClient.send(command);
+}
+
+export async function confirmCognitoSignUp(rawEmail, confirmationCode) {
+  const cfg = assertCognitoConfigured();
+  const normalizedEmail = String(rawEmail ?? "").trim().toLowerCase();
+  const code = String(confirmationCode ?? "").trim();
+  const idpClient = getCognitoIdpClient();
+
+  const command = new ConfirmSignUpCommand({
+    ClientId: cfg.clientId,
+    SecretHash: computeCognitoSecretHash(normalizedEmail),
+    Username: normalizedEmail,
+    ConfirmationCode: code,
+  });
+
+  return idpClient.send(command);
+}
+
+export async function resendCognitoConfirmationCode(rawEmail) {
+  const cfg = assertCognitoConfigured();
+  const normalizedEmail = String(rawEmail ?? "").trim().toLowerCase();
+  const idpClient = getCognitoIdpClient();
+
+  const command = new ResendConfirmationCodeCommand({
+    ClientId: cfg.clientId,
+    SecretHash: computeCognitoSecretHash(normalizedEmail),
+    Username: normalizedEmail,
+  });
+
+  return idpClient.send(command);
+}
+
+export async function authenticateCognitoUserWithSrp(rawEmail, password) {
+  const cfg = assertCognitoConfigured();
+  const normalizedEmail = String(rawEmail ?? "").trim().toLowerCase();
+  const idpClient = getCognitoIdpClient();
+  const srpSession = createSrpSession();
+
+  const initResponse = await idpClient.send(
+    new InitiateAuthCommand({
+      AuthFlow: "USER_SRP_AUTH",
+      ClientId: cfg.clientId,
+      AuthParameters: {
+        USERNAME: normalizedEmail,
+        SRP_A: srpSession.srpA,
+        SECRET_HASH: computeCognitoSecretHash(normalizedEmail),
+      },
+    }),
+  );
+
+  if (initResponse.ChallengeName !== "PASSWORD_VERIFIER" || !initResponse.ChallengeParameters) {
+    const err = new Error("Unsupported Cognito authentication challenge.");
+    err.code = "UNSUPPORTED_CHALLENGE";
+    throw err;
+  }
+
+  const {
+    SALT: saltHex,
+    SRP_B: srpBHex,
+    SECRET_BLOCK: secretBlockBase64,
+    USER_ID_FOR_SRP: userIdForSrp,
+  } = initResponse.ChallengeParameters;
+
+  const { timestamp, signature } = computeCognitoSrpSignature({
+    userPoolId: cfg.userPoolId,
+    userIdForSrp,
+    password,
+    saltHex,
+    srpBHex,
+    secretBlockBase64,
+    srpSession,
+  });
+
+  const challengeResponse = await idpClient.send(
+    new RespondToAuthChallengeCommand({
+      ClientId: cfg.clientId,
+      ChallengeName: "PASSWORD_VERIFIER",
+      ChallengeResponses: {
+        USERNAME: userIdForSrp,
+        PASSWORD_CLAIM_SECRET_BLOCK: secretBlockBase64,
+        PASSWORD_CLAIM_SIGNATURE: signature,
+        TIMESTAMP: timestamp,
+        SECRET_HASH: computeCognitoSecretHash(userIdForSrp),
+      },
+    }),
+  );
+
+  const authResult = challengeResponse.AuthenticationResult;
+  if (!authResult?.AccessToken || !authResult?.IdToken) {
+    const err = new Error("Cognito did not return expected authentication tokens.");
+    err.code = "AUTH_TOKENS_MISSING";
+    throw err;
+  }
+
+  const [verifiedIdToken, verifiedAccessToken] = await Promise.all([
+    verifyCognitoIdToken(authResult.IdToken),
+    verifyCognitoAccessToken(authResult.AccessToken),
+  ]);
+
+  if (!verifiedIdToken || !verifiedAccessToken || verifiedIdToken.sub !== verifiedAccessToken.sub) {
+    const err = new Error("Cognito token verification failed.");
+    err.code = "TOKEN_VERIFICATION_FAILED";
+    throw err;
+  }
+
+  const accessMaxAge =
+    typeof authResult.ExpiresIn === "number" && authResult.ExpiresIn > 0
+      ? authResult.ExpiresIn
+      : DEFAULT_ACCESS_MAX_AGE_SECONDS;
+
+  return {
+    accessToken: authResult.AccessToken,
+    refreshToken: authResult.RefreshToken || null,
+    accessMaxAge,
+    verifiedIdToken,
+    verifiedAccessToken,
+  };
 }

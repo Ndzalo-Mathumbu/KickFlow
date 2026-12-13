@@ -1,62 +1,297 @@
 "use client";
-import Image from "next/image";
+
 import Link from "next/link";
-import React from "react";
-import { UserPlus } from "lucide-react";
-import googleImage from "../../public/googleImage.png";
+import { useState } from "react";
+import { Loader2, LockKeyhole, Mail, UserRound } from "lucide-react";
+import { useRouter } from "next/navigation";
+import z from "zod";
+import AuthShell from "./AuthShell";
+import { AuthPasswordInput, AuthTextInput } from "./AuthFields";
+import OtpVerificationModal from "./OtpVerificationModal";
+import {
+  confirmSignUpWithCognito,
+  resendSignUpCodeWithCognito,
+  signUpWithCognito,
+} from "../_lib/actions";
+import { ErrorAlert, SuccessAlert } from "./Notifications";
+
+const signUpSchema = z
+  .object({
+    fullName: z
+      .string()
+      .trim()
+      .min(2, "Full name must be at least 2 characters.")
+      .max(120, "Full name is too long."),
+    email: z.string().trim().email("Please enter a valid email address."),
+    password: z
+      .string()
+      .min(8, "Password must be at least 8 characters.")
+      .regex(/[A-Z]/, "Include at least one uppercase letter.")
+      .regex(/[a-z]/, "Include at least one lowercase letter.")
+      .regex(/[0-9]/, "Include at least one number.")
+      .regex(/[^A-Za-z0-9]/, "Include at least one special character."),
+    confirmPassword: z.string().min(1, "Please confirm your password."),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: "Passwords do not match.",
+    path: ["confirmPassword"],
+  });
 
 const SignUpForm = function () {
+  const router = useRouter();
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [formError, setFormError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  // Immediate OTP Verification Modal state (no page navigation)
+  const [otpModalOpen, setOtpModalOpen] = useState(false);
+  const [pendingEmail, setPendingEmail] = useState("");
+
+  const signInAfterConfirmation = async (loginEmail, loginPassword) => {
+    const response = await fetch("/api/cognito/password-login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        email: loginEmail,
+        password: loginPassword,
+        callbackUrl: "/",
+      }),
+    });
+    return response.json().catch(() => ({}));
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (submitting) return;
+
+    const parsed = signUpSchema.safeParse({
+      fullName,
+      email,
+      password,
+      confirmPassword,
+    });
+
+    if (!parsed.success) {
+      const nextErrors = {};
+      for (const issue of parsed.error.issues) {
+        const key = String(issue.path[0] || "form");
+        if (!nextErrors[key]) nextErrors[key] = issue.message;
+      }
+      setFieldErrors(nextErrors);
+      setFormError("");
+      return;
+    }
+
+    setFieldErrors({});
+    setFormError("");
+    setSubmitting(true);
+
+    try {
+      const formData = new FormData();
+      formData.set("fullName", parsed.data.fullName);
+      formData.set("email", parsed.data.email.toLowerCase());
+      formData.set("password", parsed.data.password);
+      formData.set("confirmPassword", parsed.data.confirmPassword);
+
+      const result = await signUpWithCognito(formData);
+      if (!result?.success) {
+        setFormError(result?.message || "Unable to create your account.");
+        if (result?.fieldErrors) setFieldErrors(result.fieldErrors);
+        ErrorAlert(result?.message || "Unable to create your account.");
+        return;
+      }
+
+      if (result.userConfirmed) {
+        const loginData = await signInAfterConfirmation(result.email, parsed.data.password);
+        if (loginData?.ok) {
+          SuccessAlert("Welcome to KickFlow!");
+          window.location.assign(loginData.redirectTo || "/");
+          return;
+        }
+        router.push("/sign-in");
+        return;
+      }
+
+      // Immediately open the OTP verification modal over the Sign Up page.
+      setPendingEmail(result.email);
+      setOtpModalOpen(true);
+      SuccessAlert(result.message || "Verification code sent! Check your email.");
+    } catch {
+      const message = "Unable to create your account right now. Please try again.";
+      setFormError(message);
+      ErrorAlert(message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleVerifyOtp = async (code) => {
+    const confirmResult = await confirmSignUpWithCognito(pendingEmail, code);
+    if (!confirmResult?.success) {
+      return { ok: false, error: confirmResult?.message || "Invalid verification code." };
+    }
+
+    SuccessAlert("Account verified! Signing you in...");
+
+    try {
+      const loginData = await signInAfterConfirmation(pendingEmail, password);
+      if (loginData?.ok) {
+        setOtpModalOpen(false);
+        window.location.assign(loginData.redirectTo || "/");
+        return { ok: true };
+      }
+    } catch {
+      // Fall through to sign-in page if automatic login fails
+    }
+
+    setOtpModalOpen(false);
+    router.push("/sign-in");
+    return { ok: true };
+  };
+
+  const handleResendOtp = async () => {
+    const result = await resendSignUpCodeWithCognito(pendingEmail);
+    if (!result?.success) {
+      return { ok: false, error: result?.message || "Unable to resend verification code." };
+    }
+    return { ok: true, message: result.message };
+  };
+
   return (
-    <div className="w-80 rounded-xl bg-gray-900 p-8 text-gray-100 mx-auto my-auto">
-      <p className="text-center text-2xl font-bold">Create Account</p>
-      <p className="mt-2 text-center text-xs text-gray-400">
-        Join KickFlow to discover, buy, and sell sneakers with verified accounts.
-      </p>
+    <>
+      <AuthShell
+        title="Create Account"
+        subtitle="Join KickFlow to discover, buy, and sell authentic sneakers."
+        panelKicker="Join KickFlow"
+        panelHeadline="Your personal hub for verified sneaker heat."
+        panelSubtext="Save your favorite pairs, get access to independent sellers, and enjoy multi-seller checkout in one cart."
+        showGoogle
+        googleHref="/api/cognito/login?provider=Google"
+        googleLabel="Continue with Google"
+        mobileBackHref="/sign-in"
+        footer={
+          <p>
+            Already have an account?{" "}
+            <Link
+              href="/sign-in"
+              className="font-semibold text-violet-300 transition hover:text-violet-200 hover:underline"
+            >
+              Sign in
+            </Link>
+          </p>
+        }
+      >
+        {formError && (
+          <div
+            role="alert"
+            className="mb-4 rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-xs leading-relaxed text-red-200"
+          >
+            {formError}
+          </div>
+        )}
 
-      <div className="mt-6">
-        <a
-          href="/api/cognito/login?screen=signup"
-          className="flex w-full items-center justify-center gap-2 rounded-md bg-purple-400 py-3 font-semibold text-gray-900 hover:bg-purple-300 transition"
-        >
-          <UserPlus className="w-4 h-4" aria-hidden="true" />
-          Sign up with Email
-        </a>
-      </div>
-
-      <div className="flex items-center pt-5">
-        <div className="h-px flex-1 bg-gray-700"></div>
-        <p className="px-3 text-sm text-gray-400">Continue with Google</p>
-        <div className="h-px flex-1 bg-gray-700"></div>
-      </div>
-
-      <div className="flex justify-center mt-4 gap-2">
-        <a
-          href="/api/cognito/login?provider=Google"
-          aria-label="Sign up with Google"
-          className="rounded-md border border-gray-700 bg-gray-950/60 px-4 py-2.5 flex items-center gap-3 hover:border-purple-400 transition"
-        >
-          <Image
-            className="rounded-full"
-            quality={100}
-            alt="Google icon"
-            src={googleImage}
-            width={24}
-            height={24}
+        <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
+          <AuthTextInput
+            id="signup-name"
+            name="fullName"
+            type="text"
+            label="Full name"
+            placeholder="Alex Mokoena"
+            autoComplete="name"
+            icon={UserRound}
+            value={fullName}
+            onChange={(e) => {
+              setFullName(e.target.value);
+              if (fieldErrors.fullName) setFieldErrors((prev) => ({ ...prev, fullName: "" }));
+            }}
+            error={fieldErrors.fullName}
+            disabled={submitting}
           />
-          <span className="text-sm font-medium text-gray-100">Google</span>
-        </a>
-      </div>
 
-      <p className="text-center text-xs text-gray-400 mt-5">
-        Already have an account?{" "}
-        <Link
-          href="/sign-in"
-          className="text-gray-100 hover:underline hover:decoration-purple-400"
-        >
-          Sign in
-        </Link>
-      </p>
-    </div>
+          <AuthTextInput
+            id="signup-email"
+            name="email"
+            type="email"
+            label="Your email"
+            placeholder="you@example.com"
+            autoComplete="email"
+            icon={Mail}
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (fieldErrors.email) setFieldErrors((prev) => ({ ...prev, email: "" }));
+              if (formError) setFormError("");
+            }}
+            error={fieldErrors.email}
+            disabled={submitting}
+          />
+
+          <AuthPasswordInput
+            id="signup-password"
+            name="password"
+            label="Password"
+            placeholder="Create a strong password"
+            autoComplete="new-password"
+            icon={LockKeyhole}
+            blockCopyCut
+            hint="8+ characters with uppercase, lowercase, number, and symbol."
+            value={password}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: "" }));
+            }}
+            error={fieldErrors.password}
+            disabled={submitting}
+          />
+
+          <AuthPasswordInput
+            id="signup-confirm-password"
+            name="confirmPassword"
+            label="Confirm password"
+            placeholder="Re-enter your password"
+            autoComplete="new-password"
+            icon={LockKeyhole}
+            blockCopyCut
+            value={confirmPassword}
+            onChange={(e) => {
+              setConfirmPassword(e.target.value);
+              if (fieldErrors.confirmPassword) {
+                setFieldErrors((prev) => ({ ...prev, confirmPassword: "" }));
+              }
+            }}
+            error={fieldErrors.confirmPassword}
+            disabled={submitting}
+          />
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-(--color-brand) px-6 text-sm font-semibold text-white shadow-[0_12px_30px_-10px_rgba(124,58,237,0.8)] transition hover:bg-(--color-brand-hover) active:bg-(--color-brand-active) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-brand) disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {submitting && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+            <span>{submitting ? "Creating account..." : "Get Started"}</span>
+          </button>
+        </form>
+      </AuthShell>
+
+      <OtpVerificationModal
+        open={otpModalOpen}
+        email={pendingEmail}
+        title="Verification Code"
+        ctaLabel="Verify Account"
+        submittingLabel="Verifying account..."
+        onVerify={handleVerifyOtp}
+        onResend={handleResendOtp}
+        onClose={() => setOtpModalOpen(false)}
+      />
+    </>
   );
 };
 

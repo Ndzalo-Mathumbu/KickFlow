@@ -4,10 +4,13 @@ import {
   clearAuthCookiesOnResponse,
   COGNITO_TX_COOKIE,
   exchangeCognitoAuthorizationCode,
+  fetchCognitoUserInfo,
   getCookieOptions,
   getPublicAppOrigin,
   isCognitoConfigured,
+  sanitizeReturnTo,
   setAuthCookiesOnResponse,
+  unsealCookiePayload,
 } from "@/app/_lib/cognito";
 import { resolveAndLinkCognitoUser } from "@/app/_lib/cognito-user-link";
 
@@ -36,7 +39,24 @@ export async function GET(request) {
 
   const searchParams = request.nextUrl.searchParams;
   const oauthError = searchParams.get("error");
+  const cookieStore = await cookies();
+  const sealedTx = cookieStore.get(COGNITO_TX_COOKIE)?.value;
+
   if (oauthError) {
+    // If Cognito rejected `profile` scope (not yet enabled on App Client), transparently retry
+    // with `openid email` once so Google login still succeeds without blocking the user.
+    if (oauthError === "invalid_scope" && sealedTx) {
+      const tx = unsealCookiePayload(sealedTx);
+      if (tx?.provider === "Google" && String(tx?.requestedScope || "").includes("profile")) {
+        const retryUrl = new URL("/api/cognito/login", appOrigin);
+        retryUrl.searchParams.set("provider", "Google");
+        retryUrl.searchParams.set("scopeFallback", "1");
+        const safeReturn = sanitizeReturnTo(tx.returnTo || "/");
+        if (safeReturn !== "/") retryUrl.searchParams.set("callbackUrl", safeReturn);
+        return NextResponse.redirect(retryUrl);
+      }
+    }
+
     console.error(
       "Cognito authorization returned error:",
       oauthError,
@@ -45,8 +65,6 @@ export async function GET(request) {
     return redirectWithAuthError(appOrigin, oauthError);
   }
 
-  const cookieStore = await cookies();
-  const sealedTx = cookieStore.get(COGNITO_TX_COOKIE)?.value;
   if (!sealedTx) {
     return redirectWithAuthError(appOrigin, "session_state_missing");
   }
@@ -57,7 +75,28 @@ export async function GET(request) {
       sealedTx,
     );
 
-    await resolveAndLinkCognitoUser(exchanged.verifiedIdToken);
+    let mergedClaims = { ...exchanged.verifiedIdToken };
+    if (!mergedClaims.picture || !mergedClaims.name) {
+      const userInfo = await fetchCognitoUserInfo(
+        exchanged.accessToken,
+        exchanged.verifiedIdToken.sub,
+      );
+      if (userInfo) {
+        mergedClaims = {
+          ...mergedClaims,
+          ...(userInfo.name && !mergedClaims.name ? { name: userInfo.name } : {}),
+          ...(userInfo.given_name && !mergedClaims.given_name
+            ? { given_name: userInfo.given_name }
+            : {}),
+          ...(userInfo.family_name && !mergedClaims.family_name
+            ? { family_name: userInfo.family_name }
+            : {}),
+          ...(userInfo.picture && !mergedClaims.picture ? { picture: userInfo.picture } : {}),
+        };
+      }
+    }
+
+    await resolveAndLinkCognitoUser(mergedClaims);
 
     const destination = new URL(exchanged.returnTo, appOrigin);
     const response = NextResponse.redirect(destination);

@@ -1,134 +1,290 @@
 "use client";
+
 import Link from "next/link";
-import React, { useEffect, useRef, useState } from "react";
-import { Mail } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { forgotPasswordFormValidation } from "../_lib/actions";
+import { useState } from "react";
+import { Loader2, LockKeyhole, Mail } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import z from "zod";
+import AuthShell from "./AuthShell";
+import { AuthPasswordInput, AuthTextInput } from "./AuthFields";
+import OtpVerificationModal from "./OtpVerificationModal";
+import {
+  forgotPasswordFormValidation,
+  resetPasswordFormValidation,
+} from "../_lib/actions";
 import { ErrorAlert, SuccessAlert } from "./Notifications";
+
+const forgotEmailSchema = z.object({
+  email: z.string().trim().email("Please enter a valid email address."),
+});
+
+const modalPasswordSchema = z
+  .object({
+    password: z
+      .string()
+      .min(8, "Password must be at least 8 characters.")
+      .regex(/[A-Z]/, "Include at least one uppercase letter.")
+      .regex(/[a-z]/, "Include at least one lowercase letter.")
+      .regex(/[0-9]/, "Include at least one number.")
+      .regex(/[^A-Za-z0-9]/, "Include at least one special character."),
+    confirmPassword: z.string().min(1, "Please confirm your new password."),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: "Passwords do not match.",
+    path: ["confirmPassword"],
+  });
 
 const ForgotPassword = function () {
   const router = useRouter();
-  const [remainingSec, setRemainingSec] = useState(0);
+  const searchParams = useSearchParams();
+  const [email, setEmail] = useState(searchParams.get("email") || "");
+  const [emailError, setEmailError] = useState("");
+  const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [sentEmail, setSentEmail] = useState("");
-  const timerRef = useRef(null);
 
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, []);
+  // Immediate OTP Verification Modal state (no navigation away from /forgot-password)
+  const [otpModalOpen, setOtpModalOpen] = useState(false);
+  const [pendingEmail, setPendingEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordErrors, setPasswordErrors] = useState({});
 
-  const startTimer = function () {
-    if (timerRef.current) clearInterval(timerRef.current);
-    setRemainingSec(60);
-    timerRef.current = setInterval(() => {
-      setRemainingSec((prev) => {
-        if (prev <= 1) {
-          clearInterval(timerRef.current);
-          timerRef.current = null;
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-  };
-
-  const minutes = Math.floor(remainingSec / 60);
-  const seconds = remainingSec % 60;
-  const formatted = `${minutes}:${String(seconds).padStart(2, "0")}`;
-
-  const handleSubmit = async function (e) {
-    e.preventDefault();
+  const handleRequestCode = async (event) => {
+    event.preventDefault();
     if (submitting) return;
 
+    const parsed = forgotEmailSchema.safeParse({ email });
+    if (!parsed.success) {
+      setEmailError(parsed.error.issues[0]?.message || "Please enter a valid email.");
+      return;
+    }
+
+    setEmailError("");
+    setFormError("");
     setSubmitting(true);
+
     try {
-      const formData = new FormData(e.currentTarget);
-      const result = await forgotPasswordFormValidation(formData, remainingSec);
+      const normalizedEmail = parsed.data.email.toLowerCase();
+      const formData = new FormData();
+      formData.set("email", normalizedEmail);
+
+      const result = await forgotPasswordFormValidation(formData, 0);
       if (!result?.success) {
-        ErrorAlert(result?.message || "Unable to send password reset code.");
+        const message = result?.message || "Unable to send verification code.";
+        setFormError(message);
+        ErrorAlert(message);
         return;
       }
 
-      const email = result.email || String(formData.get("email") || "").trim().toLowerCase();
-      setSentEmail(email);
+      setPendingEmail(result.email || normalizedEmail);
+      setNewPassword("");
+      setConfirmPassword("");
+      setPasswordErrors({});
+      setOtpModalOpen(true);
       SuccessAlert(result.message);
-      startTimer();
     } catch {
-      ErrorAlert("Unable to request a password reset right now. Please try again.");
+      const message = "Unable to request a password reset right now. Please try again.";
+      setFormError(message);
+      ErrorAlert(message);
     } finally {
       setSubmitting(false);
     }
   };
 
+  const handleVerifyAndReset = async (code) => {
+    const parsed = modalPasswordSchema.safeParse({
+      password: newPassword,
+      confirmPassword,
+    });
+    if (!parsed.success) {
+      const nextErrors = {};
+      for (const issue of parsed.error.issues) {
+        const key = String(issue.path[0] || "password");
+        if (!nextErrors[key]) nextErrors[key] = issue.message;
+      }
+      setPasswordErrors(nextErrors);
+      return { ok: false, error: parsed.error.issues[0]?.message || "Check your new password." };
+    }
+
+    setPasswordErrors({});
+    const formData = new FormData();
+    formData.set("email", pendingEmail);
+    formData.set("code", code);
+    formData.set("newpassword", parsed.data.password);
+    formData.set("confirmPassword", parsed.data.confirmPassword);
+
+    const result = await resetPasswordFormValidation(formData);
+    if (!result?.success) {
+      return { ok: false, error: result?.message || "Unable to reset your password." };
+    }
+
+    SuccessAlert("Password updated! Signing you in...");
+
+    // Attempt seamless sign-in with the newly set password; fall back cleanly to /sign-in.
+    try {
+      const response = await fetch("/api/cognito/password-login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          email: pendingEmail,
+          password: parsed.data.password,
+          callbackUrl: "/",
+        }),
+      });
+      const loginData = await response.json().catch(() => ({}));
+      if (loginData?.ok) {
+        setOtpModalOpen(false);
+        window.location.assign(loginData.redirectTo || "/");
+        return { ok: true };
+      }
+    } catch {
+      // Redirect to sign-in below
+    }
+
+    setOtpModalOpen(false);
+    router.push("/sign-in");
+    return { ok: true };
+  };
+
+  const handleResendResetCode = async () => {
+    const formData = new FormData();
+    formData.set("email", pendingEmail);
+    const result = await forgotPasswordFormValidation(formData, 0);
+    if (!result?.success) {
+      return { ok: false, error: result?.message || "Unable to resend verification code." };
+    }
+    return { ok: true, message: "A fresh 6-digit reset code was sent to your email." };
+  };
+
   return (
-    <div className="w-80 rounded-xl bg-gray-900 p-8 text-gray-100 mx-auto my-auto">
-      <p className="text-center text-2xl font-bold">Reset Password</p>
-      <p className="mt-2 text-center text-xs text-gray-400">
-        Enter your account email and we&apos;ll send a 6-digit verification code to set a new password.
-      </p>
-
-      <form className="mt-6" onSubmit={handleSubmit}>
-        <div className="flex cols-3 gap-3">
-          <div className="mt-1 text-sm w-full">
-            <label htmlFor="email" className="block text-gray-400 mb-1">
-              Email
-            </label>
-
-            <div className="relative">
-              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 w-4 h-4" />
-              <input
-                type="email"
-                id="email"
-                name="email"
-                required
-                autoComplete="email"
-                className="w-full rounded-md border border-gray-700 bg-gray-900 px-10 py-3 text-gray-100 outline-none focus:border-purple-400"
-                placeholder="Email"
-              />
-            </div>
+    <>
+      <AuthShell
+        title="Forgot Password"
+        subtitle="Enter your email address and we'll send a 6-digit verification code to reset your password."
+        panelKicker="Account Recovery"
+        panelHeadline="Regain access without losing your rotation."
+        panelSubtext="Reset your password securely with Amazon Cognito while keeping all your existing orders, cart items, and seller history intact."
+        showGoogle={false}
+        mobileBackHref="/sign-in"
+        footer={
+          <div className="space-y-2">
+            <p>
+              Already have a code?{" "}
+              <Link
+                href={
+                  email.trim()
+                    ? `/reset-password?email=${encodeURIComponent(email.trim().toLowerCase())}`
+                    : "/reset-password"
+                }
+                className="font-semibold text-violet-300 transition hover:text-violet-200 hover:underline"
+              >
+                Enter reset code
+              </Link>
+            </p>
+            <p>
+              Remembered your password?{" "}
+              <Link
+                href="/sign-in"
+                className="font-semibold text-white transition hover:text-violet-200 hover:underline"
+              >
+                Sign in
+              </Link>
+            </p>
           </div>
-        </div>
+        }
+      >
+        {formError && (
+          <div
+            role="alert"
+            className="mb-4 rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-xs leading-relaxed text-red-200"
+          >
+            {formError}
+          </div>
+        )}
 
-        <p className="text-[13px] text-gray-500 mt-3">
-          {remainingSec > 0 ? `Resend available in ${formatted}` : "Ready to send code"}
-        </p>
+        <form onSubmit={handleRequestCode} noValidate className="space-y-4">
+          <AuthTextInput
+            id="forgot-email"
+            name="email"
+            type="email"
+            label="Your email"
+            placeholder="you@example.com"
+            autoComplete="email"
+            icon={Mail}
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (emailError) setEmailError("");
+              if (formError) setFormError("");
+            }}
+            error={emailError}
+            disabled={submitting}
+          />
 
-        <button
-          type="submit"
-          disabled={submitting || remainingSec > 0}
-          className="w-full rounded-md bg-purple-400 py-3 font-semibold mt-3 text-gray-900 hover:bg-purple-300 transition disabled:opacity-60 disabled:cursor-not-allowed"
-        >
-          {submitting ? "Sending code..." : "Send reset code"}
-        </button>
-      </form>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="mt-1 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-(--color-brand) px-6 text-sm font-semibold text-white shadow-[0_12px_30px_-10px_rgba(124,58,237,0.8)] transition hover:bg-(--color-brand-hover) active:bg-(--color-brand-active) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-brand) disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {submitting && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+            <span>{submitting ? "Sending code..." : "Send Verification Code"}</span>
+          </button>
+        </form>
+      </AuthShell>
 
-      {sentEmail && (
-        <button
-          type="button"
-          onClick={() => router.push(`/reset-password?email=${encodeURIComponent(sentEmail)}`)}
-          className="w-full rounded-md border border-purple-400/50 py-2.5 text-sm font-medium mt-3 text-purple-300 hover:bg-purple-400/10 transition"
-        >
-          Enter verification code &rarr;
-        </button>
-      )}
-
-      <div className="mt-4 flex items-center justify-between text-xs text-gray-400">
-        <Link
-          href="/reset-password"
-          className="text-gray-300 hover:underline hover:decoration-purple-400"
-        >
-          Already have a code?
-        </Link>
-        <Link
-          href="/sign-in"
-          className="text-gray-100 hover:underline hover:decoration-purple-400"
-        >
-          Back to Sign in
-        </Link>
-      </div>
-    </div>
+      <OtpVerificationModal
+        open={otpModalOpen}
+        email={pendingEmail}
+        title="Verification Code"
+        ctaLabel="Verify & Reset Password"
+        submittingLabel="Resetting password..."
+        onVerify={handleVerifyAndReset}
+        onResend={handleResendResetCode}
+        onClose={() => setOtpModalOpen(false)}
+        extraFields={
+          <div className="space-y-3 pt-1">
+            <AuthPasswordInput
+              id="modal-new-password"
+              name="newpassword"
+              label="New password"
+              placeholder="Create a new password"
+              autoComplete="new-password"
+              icon={LockKeyhole}
+              blockCopyCut
+              hint="8+ chars with uppercase, lowercase, number, and symbol."
+              value={newPassword}
+              onChange={(e) => {
+                setNewPassword(e.target.value);
+                if (passwordErrors.password) {
+                  setPasswordErrors((prev) => ({ ...prev, password: "" }));
+                }
+              }}
+              error={passwordErrors.password}
+            />
+            <AuthPasswordInput
+              id="modal-confirm-password"
+              name="confirmPassword"
+              label="Confirm new password"
+              placeholder="Re-enter your new password"
+              autoComplete="new-password"
+              icon={LockKeyhole}
+              blockCopyCut
+              value={confirmPassword}
+              onChange={(e) => {
+                setConfirmPassword(e.target.value);
+                if (passwordErrors.confirmPassword) {
+                  setPasswordErrors((prev) => ({ ...prev, confirmPassword: "" }));
+                }
+              }}
+              error={passwordErrors.confirmPassword}
+            />
+          </div>
+        }
+      />
+    </>
   );
 };
 

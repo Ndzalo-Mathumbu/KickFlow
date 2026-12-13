@@ -3,8 +3,10 @@ import { NextResponse } from "next/server";
 import {
   buildCognitoLogoutUrl,
   clearAuthCookiesOnResponse,
+  COGNITO_ACCESS_COOKIE,
   COGNITO_REFRESH_COOKIE,
   getPublicAppOrigin,
+  globalSignOutCognitoAccessToken,
   isCognitoConfigured,
   isSameOriginRequest,
   revokeCognitoRefreshToken,
@@ -19,10 +21,14 @@ export async function POST(request) {
   }
 
   const cookieStore = await cookies();
+  const accessCookie = cookieStore.get(COGNITO_ACCESS_COOKIE)?.value;
   const refreshCookie = cookieStore.get(COGNITO_REFRESH_COOKIE)?.value;
 
-  if (refreshCookie && isCognitoConfigured()) {
-    await revokeCognitoRefreshToken(refreshCookie);
+  if (isCognitoConfigured()) {
+    await Promise.all([
+      accessCookie ? globalSignOutCognitoAccessToken(accessCookie) : Promise.resolve(),
+      refreshCookie ? revokeCognitoRefreshToken(refreshCookie) : Promise.resolve(),
+    ]);
   }
 
   const logoutUrl = isCognitoConfigured()

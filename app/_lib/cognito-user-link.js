@@ -95,15 +95,34 @@ async function sendWelcomeEmailOnce(user) {
  * 4. Refuse automatic linking onto unverified legacy password accounts (`emailVerified === "FALSE"` with a password).
  * 5. Create brand-new Prisma users with `emailVerified: "TRUE"` and send exactly one welcome email.
  */
+function extractValidAvatarUrl(idTokenClaims) {
+  const raw = idTokenClaims?.picture;
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("https://")) return null;
+  return trimmed;
+}
+
+function extractExplicitProviderName(idTokenClaims) {
+  const candidates = [
+    idTokenClaims?.name,
+    [idTokenClaims?.given_name, idTokenClaims?.family_name].filter(Boolean).join(" "),
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.trim().length >= 2) {
+      return candidate.trim().slice(0, 120);
+    }
+  }
+  return null;
+}
+
 export async function resolveAndLinkCognitoUser(verifiedIdToken) {
   const sub = typeof verifiedIdToken?.sub === "string" ? verifiedIdToken.sub.trim() : "";
   const normalizedEmail = normalizeEmail(verifiedIdToken?.email);
   const tokenEmailVerified = verifiedIdToken?.email_verified === true;
   const provider = detectCognitoAuthProvider(verifiedIdToken);
-  const picture =
-    typeof verifiedIdToken?.picture === "string" && verifiedIdToken.picture.trim()
-      ? verifiedIdToken.picture.trim()
-      : null;
+  const picture = extractValidAvatarUrl(verifiedIdToken);
+  const explicitName = extractExplicitProviderName(verifiedIdToken);
 
   if (!sub) {
     const err = new Error("Cognito identity subject is missing.");
@@ -149,8 +168,16 @@ export async function resolveAndLinkCognitoUser(verifiedIdToken) {
     if (existingIdentity.user.authMigrationRequired) {
       userUpdateData.authMigrationRequired = false;
     }
-    if (!existingIdentity.user.avatar && picture) {
+    if (picture && existingIdentity.user.avatar !== picture) {
       userUpdateData.avatar = picture;
+    }
+    if (
+      explicitName &&
+      existingIdentity.user.name !== explicitName &&
+      existingIdentity.user.name.toLowerCase() ===
+        (normalizedEmail.split("@")[0] || "").replace(/[._-]+/g, " ").toLowerCase()
+    ) {
+      userUpdateData.name = explicitName;
     }
     if (tokenEmailVerified && existingIdentity.user.emailVerified !== "TRUE") {
       userUpdateData.emailVerified = "TRUE";
@@ -168,7 +195,8 @@ export async function resolveAndLinkCognitoUser(verifiedIdToken) {
     return {
       user: {
         ...existingIdentity.user,
-        avatar: existingIdentity.user.avatar || picture,
+        name: userUpdateData.name || existingIdentity.user.name,
+        avatar: picture || existingIdentity.user.avatar,
       },
       isNewUser: false,
       linkedExisting: false,
@@ -247,7 +275,7 @@ export async function resolveAndLinkCognitoUser(verifiedIdToken) {
       if (existingUser.authMigrationRequired) {
         userData.authMigrationRequired = false;
       }
-      if (!existingUser.avatar && picture) {
+      if (picture && existingUser.avatar !== picture) {
         userData.avatar = picture;
       }
       if (!existingUser.welcomeEmailSentAt) {

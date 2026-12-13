@@ -96,8 +96,17 @@ const NavLinks = function ({ mobileShop = false, headerRow = false, productDetai
     pathname === "/cart" || pathname.startsWith("/cart/");
   const isShopRoute =
     pathname === "/shop" || pathname.startsWith("/shop/");
+  const isAuthRoute =
+    pathname === "/sign-in" ||
+    pathname.startsWith("/sign-in/") ||
+    pathname === "/sign-up" ||
+    pathname.startsWith("/sign-up/") ||
+    pathname === "/forgot-password" ||
+    pathname.startsWith("/forgot-password/") ||
+    pathname === "/reset-password" ||
+    pathname.startsWith("/reset-password/");
   const searchSupported =
-    !isCollectionsRoute && !isTrendingRoute && !isCartRoute && !isShopRoute;
+    !isCollectionsRoute && !isTrendingRoute && !isCartRoute && !isShopRoute && !isAuthRoute;
 
   // The pathname stays authoritative for active state; hover and focus reveal labels only.
   const isLabelVisible = useCallback((key) => {
@@ -403,7 +412,7 @@ const NavLinks = function ({ mobileShop = false, headerRow = false, productDetai
     setAccountOpen(open);
   };
 
-  const mobileDockContent = mobileShop ? (
+  const mobileDockContent = mobileShop && !isAuthRoute ? (
     <div
       ref={mobileNavRef}
       className={

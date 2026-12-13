@@ -17,6 +17,15 @@ const Header = function ({
   const pathName = usePathname();
   const alignDesktopNavigation = pathName !== "/" && pathName !== "/shop";
   const isProductDetail = pathName.startsWith("/shop/");
+  const isAuthRoute =
+    pathName === "/sign-in" ||
+    pathName.startsWith("/sign-in/") ||
+    pathName === "/sign-up" ||
+    pathName.startsWith("/sign-up/") ||
+    pathName === "/forgot-password" ||
+    pathName.startsWith("/forgot-password/") ||
+    pathName === "/reset-password" ||
+    pathName.startsWith("/reset-password/");
 
   if (pathName === "/shop") {
     return (
@@ -116,7 +125,7 @@ const Header = function ({
 
   return (
     <header
-      className={`${isProductDetail ? "absolute inset-x-0 top-0" : "relative"} z-50 flex h-20 w-full items-center justify-between px-4 sm:h-[5.5rem] md:px-6 ${className}`}
+      className={`${isProductDetail ? "absolute inset-x-0 top-0" : "relative"} ${isAuthRoute ? "hidden lg:flex" : "flex"} z-50 h-20 w-full items-center justify-between px-4 sm:h-[5.5rem] md:px-6 ${className}`}
     >
       {/* Solid #000000 header backing with smooth downward black vignette fade-out over scrolling content */}
       <div

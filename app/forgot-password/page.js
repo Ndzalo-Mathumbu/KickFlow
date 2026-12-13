@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import ForgotPassword from "../_components/ForgotPassword";
 
 export const metadata = {
@@ -9,7 +10,11 @@ export const metadata = {
 };
 
 const Page = function () {
-  return <ForgotPassword />;
+  return (
+    <Suspense fallback={null}>
+      <ForgotPassword />
+    </Suspense>
+  );
 };
 
 export default Page;

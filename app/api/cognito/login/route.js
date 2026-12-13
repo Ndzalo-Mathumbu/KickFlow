@@ -11,28 +11,39 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// Initiates federated Google OAuth 2.0 Authorization Code + PKCE through Amazon Cognito,
+// always passing identity_provider=Google so customers go straight to Google and never see
+// Cognito's Managed Login UI. Email/password flows use KickFlow's own /sign-in and /sign-up pages.
 export async function GET(request) {
   const appOrigin = getPublicAppOrigin(request);
+  const searchParams = request.nextUrl.searchParams;
+  const rawProvider = searchParams.get("provider");
+  const rawScreen = searchParams.get("screen");
+  const returnTo = sanitizeReturnTo(
+    searchParams.get("returnTo") || searchParams.get("callbackUrl") || "/",
+  );
+
+  // Never redirect customers to Amazon Cognito Managed Login for email/password auth.
+  if (rawProvider?.toLowerCase() !== "google") {
+    const localAuthPath = rawScreen?.toLowerCase() === "signup" ? "/sign-up" : "/sign-in";
+    const destination = new URL(localAuthPath, appOrigin);
+    if (returnTo !== "/") {
+      destination.searchParams.set("callbackUrl", returnTo);
+    }
+    return NextResponse.redirect(destination);
+  }
 
   if (!isCognitoConfigured()) {
     return NextResponse.redirect(new URL("/sign-in?error=cognito_not_configured", appOrigin));
   }
 
   try {
-    const searchParams = request.nextUrl.searchParams;
-    const rawProvider = searchParams.get("provider");
-    const rawScreen = searchParams.get("screen");
-    const rawReturnTo = searchParams.get("returnTo") || searchParams.get("callbackUrl") || "/";
-
-    const provider = rawProvider?.toLowerCase() === "google" ? "Google" : null;
-    const screenHint = rawScreen?.toLowerCase() === "signup" ? "signup" : null;
-    const returnTo = sanitizeReturnTo(rawReturnTo);
-
+    const useBasicScope = searchParams.get("scopeFallback") === "1";
     const { authorizationUrl, sealedTx, txMaxAgeSeconds } =
       await createCognitoAuthorizationRequest({
-        provider,
-        screenHint,
+        provider: "Google",
         returnTo,
+        scopeOverride: useBasicScope ? "openid email" : null,
       });
 
     const response = NextResponse.redirect(authorizationUrl);
@@ -44,7 +55,7 @@ export async function GET(request) {
     response.headers.set("Cache-Control", "no-store");
     return response;
   } catch (error) {
-    console.error("Failed to initiate Cognito login:", error?.message || error);
+    console.error("Failed to initiate Google federation via Cognito:", error?.message || error);
     return NextResponse.redirect(new URL("/sign-in?error=login_init_failed", appOrigin));
   }
 }

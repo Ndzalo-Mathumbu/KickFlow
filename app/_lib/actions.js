@@ -31,8 +31,11 @@ import {
 import { getSafeServerSession } from "../_lib/auth";
 import {
   confirmCognitoForgotPassword,
+  confirmCognitoSignUp,
   initiateCognitoForgotPassword,
   isCognitoConfigured,
+  resendCognitoConfirmationCode,
+  signUpCognitoUser,
 } from "./cognito";
 import z from "zod";
 import bcrypt from "bcryptjs";
@@ -130,6 +133,245 @@ const generateVerificationToken = async function (email) {
 const generateForgotPasswordVerificationToken = function () {
   const verificationToken = crypto.randomUUID();
   return verificationToken;
+};
+
+// Registers a new KickFlow user directly in Amazon Cognito and triggers a 6-digit email verification code.
+export const signUpWithCognito = async function (formData) {
+  const dataFromForm = {
+    fullName: String(formData.get("fullName") ?? "").trim(),
+    email: String(formData.get("email") ?? "").trim().toLowerCase(),
+    password: String(formData.get("password") ?? ""),
+    confirmPassword: String(formData.get("confirmPassword") ?? ""),
+  };
+
+  const signUpSchema = z
+    .object({
+      fullName: z
+        .string()
+        .min(2, "Full name must be at least 2 characters.")
+        .max(120, "Full name is too long."),
+      email: z.string().email("Please enter a valid email address."),
+      password: z
+        .string()
+        .min(8, "Password must be at least 8 characters.")
+        .regex(/[A-Z]/, "Password must include an uppercase letter.")
+        .regex(/[a-z]/, "Password must include a lowercase letter.")
+        .regex(/[0-9]/, "Password must include a number.")
+        .regex(/[^A-Za-z0-9]/, "Password must include a special character."),
+      confirmPassword: z.string().min(1, "Please confirm your password."),
+    })
+    .refine((data) => data.password === data.confirmPassword, {
+      message: "Passwords do not match.",
+      path: ["confirmPassword"],
+    });
+
+  const parsed = signUpSchema.safeParse(dataFromForm);
+  if (!parsed.success) {
+    const fieldErrors = {};
+    for (const issue of parsed.error.issues) {
+      const key = String(issue.path[0] || "form");
+      if (!fieldErrors[key]) fieldErrors[key] = issue.message;
+    }
+    return {
+      success: false,
+      message: parsed.error.issues[0]?.message || "Please check the form fields.",
+      fieldErrors,
+    };
+  }
+
+  if (!isCognitoConfigured()) {
+    return {
+      success: false,
+      message: "Registration is temporarily unavailable. Please try again later.",
+    };
+  }
+
+  try {
+    const result = await signUpCognitoUser({
+      fullName: parsed.data.fullName,
+      email: parsed.data.email,
+      password: parsed.data.password,
+    });
+
+    return {
+      success: true,
+      email: parsed.data.email,
+      userConfirmed: Boolean(result.UserConfirmed),
+      message: result.UserConfirmed
+        ? "Account created! Signing you in..."
+        : `We sent a 6-digit verification code to ${parsed.data.email}.`,
+    };
+  } catch (error) {
+    const errorName = error?.name || "";
+    if (errorName === "UsernameExistsException") {
+      // If the user previously started signing up in Cognito but never verified their email,
+      // Cognito holds them in UNCONFIRMED state (not yet in Prisma). Resend a fresh 6-digit OTP
+      // so they can complete verification right away instead of getting stuck.
+      try {
+        await resendCognitoConfirmationCode(parsed.data.email);
+        return {
+          success: true,
+          email: parsed.data.email,
+          userConfirmed: false,
+          resentUnconfirmed: true,
+          message: `This email is awaiting verification. We sent a fresh 6-digit code to ${parsed.data.email}.`,
+        };
+      } catch (resendError) {
+        const resendErrName = resendError?.name || "";
+        if (
+          resendErrName === "LimitExceededException" ||
+          resendErrName === "TooManyRequestsException"
+        ) {
+          return {
+            success: false,
+            message:
+              "A verification code was recently sent to this email. Please check your inbox or wait a moment.",
+          };
+        }
+      }
+
+      return {
+        success: false,
+        code: "USER_EXISTS",
+        message:
+          "An account with this email already exists. Try signing in, resetting your password, or clicking Continue with Google.",
+        fieldErrors: { email: "An account with this email already exists." },
+      };
+    }
+    if (errorName === "InvalidPasswordException") {
+      return {
+        success: false,
+        message:
+          "Password does not meet security requirements (8+ chars, uppercase, lowercase, number, symbol).",
+        fieldErrors: { password: "Password does not meet security requirements." },
+      };
+    }
+    if (errorName === "LimitExceededException" || errorName === "TooManyRequestsException") {
+      return {
+        success: false,
+        message: "Too many sign-up attempts. Please wait a few minutes and try again.",
+      };
+    }
+    console.error("Cognito SignUp failed:", errorName, error?.message || error);
+    return {
+      success: false,
+      message: "Unable to create your account right now. Please try again.",
+    };
+  }
+};
+
+// Confirms a new Cognito user's 6-digit email verification OTP.
+export const confirmSignUpWithCognito = async function (email, code) {
+  const schema = z.object({
+    email: z.string().trim().email("Please enter a valid email address."),
+    code: z
+      .string()
+      .trim()
+      .regex(/^\d{6}$/, "Enter the 6-digit verification code from your email."),
+  });
+
+  const parsed = schema.safeParse({ email: String(email ?? ""), code: String(code ?? "") });
+  if (!parsed.success) {
+    return {
+      success: false,
+      message: parsed.error.issues[0]?.message || "Invalid verification code.",
+    };
+  }
+
+  if (!isCognitoConfigured()) {
+    return {
+      success: false,
+      message: "Verification is temporarily unavailable. Please try again later.",
+    };
+  }
+
+  try {
+    await confirmCognitoSignUp(parsed.data.email.toLowerCase(), parsed.data.code);
+    return {
+      success: true,
+      message: "Email verified successfully!",
+    };
+  } catch (error) {
+    const errorName = error?.name || "";
+    if (errorName === "CodeMismatchException") {
+      return {
+        success: false,
+        message: "That verification code is incorrect. Please check your email and try again.",
+      };
+    }
+    if (errorName === "ExpiredCodeException") {
+      return {
+        success: false,
+        message: "That verification code has expired. Request a new code below.",
+      };
+    }
+    if (errorName === "NotAuthorizedException" && String(error?.message || "").includes("CONFIRMED")) {
+      return {
+        success: true,
+        message: "Your email is already verified. You can sign in now.",
+      };
+    }
+    if (errorName === "LimitExceededException" || errorName === "TooManyRequestsException") {
+      return {
+        success: false,
+        message: "Too many verification attempts. Please wait a few minutes and try again.",
+      };
+    }
+    console.error("Cognito ConfirmSignUp failed:", errorName, error?.message || error);
+    return {
+      success: false,
+      message: "Unable to verify your code right now. Please try again.",
+    };
+  }
+};
+
+// Resends the 6-digit Cognito email verification code for unconfirmed sign-ups.
+export const resendSignUpCodeWithCognito = async function (email) {
+  const parsed = z
+    .string()
+    .trim()
+    .email("Please enter a valid email address.")
+    .safeParse(String(email ?? ""));
+  if (!parsed.success) {
+    return {
+      success: false,
+      message: parsed.error.issues[0]?.message || "Invalid email address.",
+    };
+  }
+
+  if (!isCognitoConfigured()) {
+    return {
+      success: false,
+      message: "Unable to resend verification code right now.",
+    };
+  }
+
+  try {
+    await resendCognitoConfirmationCode(parsed.data.toLowerCase());
+    return {
+      success: true,
+      message: "A fresh 6-digit verification code has been sent to your email.",
+    };
+  } catch (error) {
+    const errorName = error?.name || "";
+    if (errorName === "LimitExceededException" || errorName === "TooManyRequestsException") {
+      return {
+        success: false,
+        message: "Please wait a moment before requesting another code.",
+      };
+    }
+    if (errorName === "InvalidParameterException") {
+      return {
+        success: false,
+        message: "This account is already verified. Try signing in.",
+      };
+    }
+    console.error("Cognito ResendConfirmationCode failed:", errorName, error?.message || error);
+    return {
+      success: false,
+      message: "Unable to resend verification code right now. Please try again.",
+    };
+  }
 };
 
 // Validates registration input and creates a User record using the current schema fields before sending verification emails.
@@ -407,20 +649,22 @@ export const sendNewEmailVerificationLink = async function (
   }
 };
 
-// Completes Cognito password recovery (ConfirmForgotPasswordCommand) with verification code and strong password.
+// Completes Cognito password recovery (ConfirmForgotPasswordCommand) with 6-digit OTP and strong password.
 export const resetPasswordFormValidation = async function (formData) {
+  const rawConfirm = formData.get("confirmPassword");
+  const hasConfirmField = rawConfirm !== null;
   const dataFromForm = {
     email: String(formData.get("email") ?? "").trim().toLowerCase(),
     code: String(formData.get("code") ?? "").trim(),
     password: String(formData.get("newpassword") ?? ""),
+    ...(hasConfirmField ? { confirmPassword: String(rawConfirm ?? "") } : {}),
   };
 
-  const resetSchema = z.object({
+  const baseSchema = z.object({
     email: z.string().email("Please enter a valid email address."),
     code: z
       .string()
-      .min(4, "Enter the verification code from your email.")
-      .max(12, "Enter a valid verification code."),
+      .regex(/^\d{6}$/, "Enter the 6-digit verification code from your email."),
     password: z
       .string()
       .min(8, "Password must have at least 8 characters.")
@@ -428,13 +672,29 @@ export const resetPasswordFormValidation = async function (formData) {
       .regex(/[a-z]/, "Password must include a lowercase letter.")
       .regex(/[0-9]/, "Password must include a number.")
       .regex(/[^A-Za-z0-9]/, "Password must include a special character."),
+    ...(hasConfirmField
+      ? { confirmPassword: z.string().min(1, "Please confirm your new password.") }
+      : {}),
   });
+
+  const resetSchema = hasConfirmField
+    ? baseSchema.refine((data) => data.password === data.confirmPassword, {
+        message: "Passwords do not match.",
+        path: ["confirmPassword"],
+      })
+    : baseSchema;
 
   const validationResult = resetSchema.safeParse(dataFromForm);
   if (!validationResult.success) {
+    const fieldErrors = {};
+    for (const issue of validationResult.error.issues) {
+      const key = String(issue.path[0] || "form");
+      if (!fieldErrors[key]) fieldErrors[key] = issue.message;
+    }
     return {
       success: false,
       message: validationResult.error.issues[0].message,
+      fieldErrors,
     };
   }
 
